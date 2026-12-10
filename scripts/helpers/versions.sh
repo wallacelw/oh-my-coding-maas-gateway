@@ -21,15 +21,18 @@
 # ── Agent tool bundle pins ───────────────────────────────────
 # Pinned versions for the optional-but-default-on agent tool bundles
 # installed by scripts/04_skills_mcps.sh and checked by scripts/05_validate.sh.
-# NOTE: rea-agents stays at 6.9.0 while opencode is on the v1 host line —
-# 6.10.x `rea setup --client opencode` writes the v2 `mcp.servers` config
-# shape, which opencode v1 cannot read. Bump together with the opencode
-# v2 migration.
-REA_AGENTS_VERSION="6.9.0"
+# rea-agents 6.10.x `rea setup --client opencode` writes the v2 `mcp.servers`
+# config shape that opencode v2 reads (see helpers/mcp.sh) — paired with the
+# opencode v2 migration.
+REA_AGENTS_VERSION="6.10.1"
 DRAWIO_MCP_VERSION="1.13.1"
 # REA (rea-agents) requires Node >= 22.23.4; the drawio stdio server runs on
 # the same resolved node. Both bundles share this floor.
 NODE_MCP_MIN_VERSION="22.23.4"
+
+# ── opencode binary floor ────────────────────────────────────
+# Floor is slim's engines.opencode — bump together with SLIM_VERSION.
+OPENCODE_MIN_VERSION="2.3.0"
 
 # ── Repo file pin getters ────────────────────────────────────
 # Single-source-of-truth readers shared by show_installed_versions and by

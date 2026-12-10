@@ -166,15 +166,34 @@ CURLCFG
 
   # ── Mint the key (retry with backoff) ──
   # Mint BEFORE deleting the old key so the user always has a working key.
+  # LiteLLM enforces unique key aliases: when the alias is already taken the
+  # mint returns 400 "already exists" — on that collision, delete the
+  # existing key (its alias slot is being replaced) and retry immediately.
   local max_attempts=3 response=""
   for attempt in $(seq 1 $max_attempts); do
-    response=$(curl -sf --connect-timeout 10 --max-time 30 -X POST "$litellm_url/key/generate" \
+    response=$(curl -s --connect-timeout 10 --max-time 30 -X POST "$litellm_url/key/generate" \
       --config - \
       -H "Content-Type: application/json" \
       -d "$body" 2>/dev/null <<CURLCFG
 header = "Authorization: Bearer $LITELLM_MASTER_KEY"
 CURLCFG
-) && break
+)
+    if echo "$response" | jq -e '.key' &>/dev/null; then
+      break
+    fi
+    if [ -n "$existing_key_id" ] && printf '%s' "$response" | grep -q "already exists"; then
+      log_info "Alias '$alias' already exists — replacing its key." >&2
+      local delete_body
+      delete_body=$(jq -nc --arg id "$existing_key_id" '{keys: [$id]}')
+      curl -s -m 10 -X POST "$litellm_url/key/delete" \
+        --config - \
+        -H "Content-Type: application/json" \
+        -d "$delete_body" &>/dev/null <<CURLCFG
+header = "Authorization: Bearer $LITELLM_MASTER_KEY"
+CURLCFG
+      existing_key_id=""
+      continue
+    fi
     if [ "$attempt" -lt $max_attempts ]; then
       local delay=$((attempt * 5))
       log_info "Attempt $attempt failed. Retrying in ${delay}s..." >&2

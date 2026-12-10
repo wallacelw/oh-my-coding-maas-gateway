@@ -3,8 +3,8 @@
 #
 # Registers MCP servers in each agent's config file, using the native shape
 # for that agent:
-#   opencode: ~/.config/opencode/opencode.json  → .mcp.<name>
-#             { "type": "local", "command": [node, entry], "enabled": true }
+#   opencode: ~/.config/opencode/opencode.json  → .mcp.servers.<name>
+#             { "type": "local", "command": [node, entry], "disabled": false }
 #   codex:    ~/.codex/config.toml              → [mcp_servers.<name>]
 #             a sentinel-delimited managed block (# >>> mcp:<name> ... # <<<)
 #   claude:   ~/.claude.json                    → .mcpServers.<name>
@@ -87,7 +87,7 @@ _mcp_read_json() {
 }
 
 # ════════════════════════════════════════════════════════════════
-# opencode  →  .mcp.<name>  (command is a JSON array)
+# opencode  →  .mcp.servers.<name>  (command is a JSON array)
 # ════════════════════════════════════════════════════════════════
 _mcp_opencode_file() { echo "$HOME/.config/opencode/opencode.json"; }
 
@@ -100,7 +100,7 @@ mcp_register_opencode() {
     return 1
   fi
   if ! new=$(printf '%s' "$clean" | jq --arg n "$name" --argjson cmd "$cmd_json" \
-       '.mcp = (.mcp // {}) | .mcp[$n] = {type: "local", command: $cmd, enabled: true}'); then
+       '.mcp.servers = (.mcp.servers // {}) | .mcp.servers[$n] = {type: "local", command: $cmd, disabled: false}'); then
     log_error "  failed to merge MCP '$name' into opencode config"
     return 1
   fi
@@ -117,7 +117,7 @@ mcp_unregister_opencode() {
   file=$(_mcp_opencode_file)
   [ -f "$file" ] || return 0
   clean=$(_mcp_read_json "$file") || return 0
-  new=$(printf '%s' "$clean" | jq --arg n "$name" 'if .mcp then del(.mcp[$n]) else . end' 2>/dev/null) || return 0
+  new=$(printf '%s' "$clean" | jq --arg n "$name" 'if .mcp.servers then del(.mcp.servers[$n]) else . end' 2>/dev/null) || return 0
   [ -n "$new" ] && _mcp_write_if_changed "$file" "$new" >/dev/null 2>&1 || true
   return 0
 }
@@ -127,7 +127,7 @@ mcp_verify_opencode() {
   file=$(_mcp_opencode_file)
   [ -f "$file" ] || return 1
   clean=$(_mcp_read_json "$file") || return 1
-  printf '%s' "$clean" | jq -e --arg n "$name" '.mcp[$n] != null' >/dev/null 2>&1
+  printf '%s' "$clean" | jq -e --arg n "$name" '.mcp.servers[$n] != null' >/dev/null 2>&1
 }
 
 # ════════════════════════════════════════════════════════════════

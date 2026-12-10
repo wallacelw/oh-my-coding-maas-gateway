@@ -42,15 +42,14 @@
       }
     }
   },
-  "plugin": [
-    "oh-my-opencode-slim@3.0.7"
-  ],
-  "agent": {
-    "explore": { "disable": true },
-    "general": { "disable": true }
+  "websearch": {
+    "provider": "tinyfish"
   },
-  "permission": {
-    "websearch": "allow"
+  "agents": {
+    "explore": { "disabled": true },
+    "general": { "disabled": true }
   },
-  "lsp": true
+  "permissions": [
+    { "action": "websearch", "resource": "*", "effect": "allow" }
+  ]
 }

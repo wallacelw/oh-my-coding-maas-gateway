@@ -35,6 +35,7 @@ PROJECT_VERSION=${PROJECT_VERSION:-unknown}
 CHECK_ONLY=false
 UPDATE_ALL=false
 DRY_RUN=false
+OPENCODE_UPDATE_SELECTED=false
 
 for arg in "$@"; do
   case "$arg" in
@@ -104,11 +105,12 @@ check_components() {
 
   # ── Coding Tools ──
 
-  # 1. opencode
+  # 1. opencode (v2 channel — npm registry @opencode/cli is the version source;
+  # the GitHub sst/opencode release feed tracks the v1 line and must not be used)
   name="opencode"
   cur=$(opencode --version 2>/dev/null || echo "")
-  new=$(strip_v "$(github_latest sst/opencode)")
-  method="curl:https://opencode.ai/install"
+  new=$(strip_v "$(npm_latest @opencode/cli)")
+  method="curl:https://opencode.ai/v2/install"
   _store_component "$name" "$cur" "$new" "$method" "tool"
 
   # 2. oh-my-opencode-slim
@@ -163,7 +165,7 @@ check_components() {
     # via strip_jsonc — the slim installer can rewrite it with comments; the
     # codex TOML registration is not probed here) and the common system
     # prefixes, reading the version from the installed package.json.
-    _entry=$(strip_jsonc "$HOME/.config/opencode/opencode.json" 2>/dev/null | jq -r '.mcp.drawio.command[1] // empty' 2>/dev/null || true)
+    _entry=$(strip_jsonc "$HOME/.config/opencode/opencode.json" 2>/dev/null | jq -r '.mcp.servers.drawio.command[1] // empty' 2>/dev/null || true)
     if [ -z "$_entry" ]; then
       _entry=$(jq -r '.mcpServers.drawio.args[0] // empty' "$HOME/.claude.json" 2>/dev/null || true)
     fi
@@ -468,6 +470,13 @@ update_component() {
         fi
         hash -r 2>/dev/null || true
         log_ok "$name updated"
+        # Binary upgrades change the on-disk layout/version; re-run 03a so the
+        # config migration (v2 mcp.servers shape, permissions, template regen)
+        # lands in the same pass. Mirrors the slim method's re-apply below.
+        if [ "$name" = "opencode" ]; then
+          log_info "Re-applying opencode configs via 03a_opencode.sh..."
+          "$SCRIPT_DIR/03a_opencode.sh" || log_warn "Config re-apply failed — run ./scripts/03a_opencode.sh manually"
+        fi
       else
         rm -f "$tmpfile"
         log_error "Failed to download $name update"
@@ -481,6 +490,17 @@ update_component() {
       # plugin before the repo pins can be bumped to match.
       if [ -z "$new_ver" ]; then
         log_error "Cannot update oh-my-opencode-slim: latest version unknown"
+        return 1
+      fi
+      # Floor guard: slim ${new_ver} requires OpenCode >= ${OPENCODE_MIN_VERSION}.
+      # Refuse when the installed opencode is below the floor UNLESS the opencode
+      # update is also selected in this run — in that case opencode is ordered
+      # BEFORE slim (see main flow) so the binary upgrade lifts the version first.
+      local _oc_min="${OPENCODE_MIN_VERSION:-2.3.0}"
+      local _oc_ver
+      _oc_ver=$(opencode --version 2>/dev/null | sed 's/^v//' | tr -d '[:space:]' || true)
+      if [ "$OPENCODE_UPDATE_SELECTED" != true ] && ! version_ge "${_oc_ver:-0}" "$_oc_min"; then
+        log_error "Cannot update oh-my-opencode-slim: update opencode first — slim ${new_ver} requires OpenCode >= ${_oc_min} (installed: ${_oc_ver:-none})"
         return 1
       fi
       # Update slim plugin
@@ -591,6 +611,25 @@ fi
 if [ ${#SELECTED[@]} -eq 0 ]; then
   log_info "No components selected"
   exit 0
+fi
+
+# Enforce opencode-before-slim ordering when both are selected: slim's installer
+# requires opencode >= $OPENCODE_MIN_VERSION, so the binary upgrade must run
+# first regardless of the user's selection order. Also expose whether opencode
+# is selected so the slim method's floor guard knows the upgrade is coming.
+OPENCODE_UPDATE_SELECTED=false
+for idx in "${SELECTED[@]}"; do
+  if [ "${COMPONENTS[$idx]}" = "opencode" ]; then OPENCODE_UPDATE_SELECTED=true; fi
+done
+if [ "$OPENCODE_UPDATE_SELECTED" = true ]; then
+  _reordered=()
+  for idx in "${SELECTED[@]}"; do
+    if [ "${COMPONENTS[$idx]}" = "opencode" ]; then _reordered+=("$idx"); fi
+  done
+  for idx in "${SELECTED[@]}"; do
+    if [ "${COMPONENTS[$idx]}" != "opencode" ]; then _reordered+=("$idx"); fi
+  done
+  SELECTED=("${_reordered[@]}")
 fi
 
 # Confirm

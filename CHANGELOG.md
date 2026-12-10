@@ -5,6 +5,63 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-11
+
+### Changed — OpenCode v2 migration (breaking)
+
+The gateway now installs and configures **OpenCode v2** (the `@opencode/cli`
+line, via `https://opencode.ai/v2/install`) with **oh-my-opencode-slim 3.0.8**.
+Existing v1 installs upgrade in place by re-running `scripts/03a_opencode.sh`:
+version-comparing gates upgrade the binary when below the 2.3.0 floor and
+reinstall the plugin when its `$schema` version is older; the v1 `.mcp` config
+block is migrated to `mcp.servers` in the same run. Verified end-to-end:
+sandbox fresh install and a live v1.19.4 → v2.5.1 upgrade, both green through
+the full validation suite.
+
+- **opencode.json.template → native v2 schema**: `agents.<id>.disabled`,
+  ordered `permissions` array, `websearch.provider: "tinyfish"` (zero-key
+  search — v2 removed the `OPENCODE_ENABLE_EXA` mechanism), no `lsp` (v2
+  dropped language servers), and no plugin pin — slim's installer owns the
+  `plugins` entry. Provider blocks unchanged (v2 normalizes them).
+- **03a_opencode.sh**: v2 install channel; version-comparing gates (binary
+  floor + slim `$schema` compare); new slim install markers
+  (`~/.cache/opencode/npm/…`); dropped slim's removed flags; strips the
+  obsolete `OPENCODE_ENABLE_EXA` / `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS`
+  exports from `~/.bashrc`; preserves `.plugins` and migrates legacy `.mcp`
+  → `mcp.servers` on config rewrites.
+- **mcp.sh**: opencode registrations write `.mcp.servers.<name>` =
+  `{type:"local", command, disabled:false}` — the v1 flat-`.mcp` verify
+  false-positive is gone.
+- **update.sh**: opencode version source = npm `@opencode/cli` (the old
+  github `sst/opencode` check returned the v1 line); opencode updates re-run
+  03a; slim updates refuse below the opencode floor unless opencode updates
+  in the same run; opencode-before-slim ordering.
+- **uninstall.sh**: removes the v2 footprint (cli.json, service.json,
+  `~/.cache/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode`)
+  alongside the v1-era files; dropped a dead `.bun` teardown branch.
+- **05_validate.sh**: Section B asserts the v2 shapes (plugins entry,
+  agents.disabled, permissions, websearch provider, mcp.servers node
+  extraction in H1) plus an opencode floor check; removed the obsolete
+  background-subagents env check; recounted skip/fail literals.
+- **keys.sh**: collision-aware key minting — LiteLLM enforces unique key
+  aliases, so minting over an existing alias now deletes the old key and
+  retries instead of failing after 3 attempts (also self-heals configs
+  holding a deleted key on the next 03a run).
+- **versions.sh**: `OPENCODE_MIN_VERSION="2.3.0"` (slim's engines floor);
+  rea-agents 6.10.1 (writes the v2 `mcp.servers` registration shape).
+
+### Breaking / operational notes
+
+- OpenCode 1.x sessions keep running until restarted; start new sessions on
+  v2 after the 03a re-run.
+- Replacing a virtual key while an opencode session is running invalidates
+  that session's subagent spawns — restart opencode after key rotation.
+- The zero-key EXA websearch is gone (upstream removal); tinyfish replaces
+  it keylessly. A search-provider key (EXA/TAVILY/etc.) can be added later
+  via environment variables.
+- Docs sync (INSTALLATION/REFERENCE/SKILL opencode sections) follows in the
+  docs pass.
+
 ## [1.37.0] - 2026-11-27
 
 ### Changed — debloat pass: single-source docs, configs, and version pins

@@ -312,18 +312,27 @@ if [ "$REMOVE_OPENCODE" = true ]; then
   remove_path "$HOME/.config/opencode/opencode.json" "config"
   remove_path "$HOME/.config/opencode/oh-my-opencode-slim.json" "slim plugin config"
   remove_path "$HOME/.config/opencode/.oh-my-opencode-slim" "slim plugin state"
+  # v2 replaces tui.json with cli.json — remove both (legacy tui.json[c] may
+  # still linger from a v1 install), plus the service state file.
+  remove_path "$HOME/.config/opencode/cli.json" "CLI state"
+  remove_path "$HOME/.config/opencode/service.json" "service state"
   remove_path "$HOME/.config/opencode/tui.json" "TUI state"
   remove_path "$HOME/.config/opencode/tui.jsonc" "TUI state"
   remove_glob "$HOME/.config/opencode/tui.json.bak*" "TUI state backup"
+  remove_glob "$HOME/.config/opencode/cli.json.bak*" "CLI state backup"
   remove_path "$HOME/.config/opencode/package.json" "plugin manifest"
   remove_path "$HOME/.config/opencode/package-lock.json" "plugin lockfile"
   remove_glob "$HOME/.config/opencode/opencode.json.bak.*" "config backup"
   remove_glob "$HOME/.config/opencode/opencode.json.bak" "config backup"
   remove_glob "$HOME/.config/opencode/oh-my-opencode-slim.json.bak.*" "slim config backup"
   remove_glob "$HOME/.config/opencode/oh-my-opencode-slim.json.bak" "slim config backup"
+  # v2 runtime footprint: cache (bin/, npm/), data (opencode.db, storage/,
+  # repos/, log/) and local state dirs.
+  remove_path "$HOME/.cache/opencode" "cache"
+  remove_path "$HOME/.local/share/opencode" "data"
+  remove_path "$HOME/.local/state/opencode" "local state"
   if [ "$DRY_RUN" = true ]; then
     log_dim "  Would remove: $HOME/.opencode/ (binary)"
-    log_dim "  Would remove: $HOME/.bun/ (runtime)"
     log_dim "  Would remove: $HOME/.config/opencode/node_modules/ (plugin deps — prompted)"
   else
     [ -d "$HOME/.opencode" ] && rm -rf "$HOME/.opencode" && log_ok "Removed binary: $HOME/.opencode/"
@@ -337,18 +346,7 @@ if [ "$REMOVE_OPENCODE" = true ]; then
         log_dim "Keeping plugin deps: $HOME/.config/opencode/node_modules/ (may be used by other opencode projects)"
       fi
     fi
-    if [ -d "$HOME/.bun" ]; then
-      if [ "${AUTO_YES:-false}" = true ]; then
-        rm -rf "$HOME/.bun"
-        log_ok "Removed bun runtime: $HOME/.bun/"
-      elif is_interactive && prompt_yesno "Remove bun runtime? (may break other bun projects)" n; then
-        rm -rf "$HOME/.bun" && log_ok "Removed runtime: $HOME/.bun/"
-      else
-        log_dim "Keeping bun runtime: $HOME/.bun/ (may be used by other projects)"
-      fi
-    fi
     # Clean .bashrc entries
-    remove_bashrc_section "^# bun$"
     remove_bashrc_section "^# opencode$"
     remove_bashrc_section "Enable opencode built-in websearch"
     remove_bashrc_section "Enable slim v3 background orchestration"

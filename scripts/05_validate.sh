@@ -154,7 +154,7 @@ check_perms_600() {
 check_binary_installed() {
   local tool="$1" hint
   case "$tool" in
-    opencode) hint="curl -fsSL https://opencode.ai/install | bash" ;;
+    opencode) hint="curl -fsSL https://opencode.ai/v2/install | bash" ;;
     codex)    hint="npm install -g @openai/codex" ;;
     claude)   hint="npm install -g @anthropic-ai/claude-code" ;;
     pi)       hint="./scripts/03d_pi.sh or curl -fsSL https://pi.dev/install.sh | sh" ;;
@@ -556,6 +556,19 @@ if [ "$RUN_OPENCODE" = true ]; then
   echo ""
   log_info "B1. opencode binary"
   check_binary_installed opencode
+  # Floor assertion: the native v2 config (plugins[]/agents/permissions/
+  # mcp.servers) requires opencode >= OPENCODE_MIN_VERSION. Without this gate
+  # an older v1 host silently misreads the migrated config.
+  if command -v opencode &>/dev/null; then
+    OPENCODE_VER=$(opencode --version 2>/dev/null | sed 's/^opencode *//; s/^v//' | tr -d '[:space:]' || true)
+    if [ -z "$OPENCODE_VER" ]; then
+      warn "opencode version could not be determined (need >= $OPENCODE_MIN_VERSION)"
+    elif version_ge "$OPENCODE_VER" "$OPENCODE_MIN_VERSION"; then
+      pass "opencode $OPENCODE_VER >= required $OPENCODE_MIN_VERSION"
+    else
+      fail "opencode $OPENCODE_VER < required $OPENCODE_MIN_VERSION — re-run scripts/03a_opencode.sh to upgrade"
+    fi
+  fi
 
   echo ""
   log_info "B2. Config files"
@@ -603,19 +616,20 @@ if [ "$RUN_OPENCODE" = true ]; then
 
     check_jq "$CLEAN_CONFIG" \
       "LiteLLM has $MODEL_COUNT+ models" ".provider.LiteLLM.models | keys | length >= $MODEL_COUNT" \
-      "oh-my-opencode-slim plugin (version-pinned)" ".plugin | index(\"$SLIM_PIN\")" \
-      "explore agent disabled" '.agent.explore.disable == true' \
-      "general agent disabled" '.agent.general.disable == true' \
-      "LSP enabled" '.lsp == true'
+      "oh-my-opencode-slim plugin (version-pinned)" "([.plugins[]? | select(.package? == \"$SLIM_PIN\")] | length) > 0" \
+      "explore agent disabled" '.agents.explore.disabled == true' \
+      "general agent disabled" '.agents.general.disabled == true' \
+      "websearch provider is tinyfish" '.websearch.provider == "tinyfish"' \
+      "websearch permission allowed" '.permissions | any(.action == "websearch" and .effect == "allow")'
 
     check_perms_600 "Config file" "$CONFIG_FILE"
   else
-    # Missing config → every B3 check is skipped. Base count is 10; the optional
+    # Missing config → every B3 check is skipped. Base count is 11; the optional
     # Huawei-MaaS direct provider adds 2 more when configured (mirrors the
     # presence gate the checks above use — 03a omits it without a direct key).
-    SKIP_N=10
+    SKIP_N=11
     if [ -n "${HUAWEI_MAAS_API_KEY:-}" ] && [ "$HUAWEI_MAAS_API_KEY" != "<HUAWEI_MAAS_API_KEY>" ]; then
-      SKIP_N=12
+      SKIP_N=13
     fi
     fail_n "$SKIP_N" "No opencode config file — skipping $SKIP_N config checks"
   fi
@@ -696,17 +710,8 @@ if [ "$RUN_OPENCODE" = true ]; then
         log_dim "  Fix: ./scripts/03a_opencode.sh (reinstalls plugin at v$EXPECTED_SLIM)"
       fi
     fi
-
-    # M2: Background-orchestration env var persisted (slim v3 default
-    # workflow needs it on the opencode v1 host line)
-    if grep -q "OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS" "$HOME/.bashrc" 2>/dev/null; then
-      pass "OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS persisted in ~/.bashrc"
-    else
-      fail "OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS missing from ~/.bashrc"
-      log_dim "  Fix: ./scripts/03a_opencode.sh (ensures the env var)"
-    fi
   else
-    fail_n 29 "No oh-my-opencode-slim config — skipping 29 preset checks"
+    fail_n 28 "No oh-my-opencode-slim config — skipping 28 preset checks"
   fi
 
   echo ""
@@ -1271,7 +1276,7 @@ if [ "$RUN_BUNDLES" = true ]; then
     H_NODE=""
     H_NODE_FROM_REG=false
     if [ -f "$HOME/.config/opencode/opencode.json" ]; then
-      H_NODE=$(strip_jsonc "$HOME/.config/opencode/opencode.json" 2>/dev/null | jq -r '(.mcp.drawio.command[0] // .mcp.rea.command[0] // empty) | select(endswith("/node"))' 2>/dev/null || true)
+      H_NODE=$(strip_jsonc "$HOME/.config/opencode/opencode.json" 2>/dev/null | jq -r '(.mcp.servers.drawio.command[0] // .mcp.servers.rea.command[0] // empty) | select(endswith("/node"))' 2>/dev/null || true)
     fi
     if [ -z "$H_NODE" ] && [ -f "$HOME/.codex/config.toml" ]; then
       H_NODE=$(grep -oE 'command[[:space:]]*=[[:space:]]*"[^"]*/node"' "$HOME/.codex/config.toml" 2>/dev/null | sed 's/.*"\(.*\)"/\1/' | head -1 || true)
