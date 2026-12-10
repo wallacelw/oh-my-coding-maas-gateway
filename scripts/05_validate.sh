@@ -423,21 +423,45 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
     fi
 
     # ── P4: catalog-derived feature coverage ──
-    # Catalog-derived counts (from helpers/models.sh)
+    # Catalog-derived counts (from helpers/models.sh). OpenAI-format
+    # deployments use the native huawei_maas/<model> provider (cost map
+    # supplies pricing/metadata — no model_info emitted); only the
+    # Anthropic-format (claude-*) passthrough deployments carry model_info,
+    # so every model_info-derived count is × 1 format × keys.
     OFF_PEAK_COUNT=${#OFF_PEAK_PRICING[@]}
     REASONING_COUNT=${#REASONING_MODELS[@]}
     VISION_COUNT=${#VISION_MODELS[@]}
-    # Off-peak pricing: OFF_PEAK_COUNT models × 2 formats × keys
+
+    # Native upstream wiring: MODEL_COUNT models × keys on the OpenAI format
+    HUAWEI_MAAS_UPSTREAMS=$(grep -c 'model: huawei_maas/' "$CONFIG_FILE" 2>/dev/null || true); HUAWEI_MAAS_UPSTREAMS=${HUAWEI_MAAS_UPSTREAMS:-0}
+    EXPECTED_NATIVE=$((MODEL_COUNT * KEY_COUNT))
+    if [ "$HUAWEI_MAAS_UPSTREAMS" = "$EXPECTED_NATIVE" ]; then
+      pass "Native huawei_maas upstreams: $HUAWEI_MAAS_UPSTREAMS (expected $EXPECTED_NATIVE)"
+    else
+      fail "Native huawei_maas upstreams: $HUAWEI_MAAS_UPSTREAMS (expected $EXPECTED_NATIVE)"
+    fi
+
+    # Manual model_info must exist ONLY on the Anthropic passthrough deployments
+    # (max_input_tokens is a model_info-only field — the off-peak blocks share
+    # the cost-field names, so those would double-count)
+    MANUAL_COSTS=$(grep -c 'max_input_tokens:' "$CONFIG_FILE" 2>/dev/null || true); MANUAL_COSTS=${MANUAL_COSTS:-0}
+    if [ "$MANUAL_COSTS" = "$EXPECTED_NATIVE" ]; then
+      pass "Manual model_info confined to Anthropic deployments: $MANUAL_COSTS (expected $EXPECTED_NATIVE)"
+    else
+      fail "Manual model_info count: $MANUAL_COSTS (expected $EXPECTED_NATIVE — Anthropic-only)"
+    fi
+
+    # Off-peak pricing: OFF_PEAK_COUNT models × 1 format (Anthropic) × keys
     OFF_PEAK_BLOCKS=$(grep -c 'off_peak_pricing:' "$CONFIG_FILE" 2>/dev/null || true); OFF_PEAK_BLOCKS=${OFF_PEAK_BLOCKS:-0}
-    EXPECTED_OFF_PEAK=$((OFF_PEAK_COUNT * 2 * KEY_COUNT))
+    EXPECTED_OFF_PEAK=$((OFF_PEAK_COUNT * KEY_COUNT))
     if [ "$OFF_PEAK_BLOCKS" = "$EXPECTED_OFF_PEAK" ]; then
       pass "Off-peak pricing blocks present (expected $EXPECTED_OFF_PEAK)"
     else
       fail "Off-peak pricing blocks: $OFF_PEAK_BLOCKS (expected $EXPECTED_OFF_PEAK)"
     fi
 
-    # Capability flag counts: MODEL_COUNT models × 2 formats × keys
-    EXPECTED_CAP=$((MODEL_COUNT * 2 * KEY_COUNT))
+    # Capability flag counts: MODEL_COUNT models × 1 format (Anthropic) × keys
+    EXPECTED_CAP=$((MODEL_COUNT * KEY_COUNT))
     for flag in 'mode: chat' 'supports_function_calling: true' 'description:' 'organization: Huawei Cloud'; do
       FLAG_COUNT=$(grep -c "$flag" "$CONFIG_FILE" 2>/dev/null || true); FLAG_COUNT=${FLAG_COUNT:-0}
       if [ "$FLAG_COUNT" = "$EXPECTED_CAP" ]; then
@@ -447,34 +471,34 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
       fi
     done
 
-    # supports_reasoning: REASONING_COUNT models × 2 formats × keys = true
-    # Remaining (MODEL_COUNT - REASONING_COUNT) models × 2 formats × keys = false
+    # supports_reasoning: REASONING_COUNT models × 1 format × keys = true
+    # Remaining (MODEL_COUNT - REASONING_COUNT) models × 1 format × keys = false
     REASONING_TRUE_COUNT=$(grep -c 'supports_reasoning: true' "$CONFIG_FILE" 2>/dev/null || true); REASONING_TRUE_COUNT=${REASONING_TRUE_COUNT:-0}
-    EXPECTED_REASONING_TRUE=$((REASONING_COUNT * 2 * KEY_COUNT))
+    EXPECTED_REASONING_TRUE=$((REASONING_COUNT * KEY_COUNT))
     if [ "$REASONING_TRUE_COUNT" = "$EXPECTED_REASONING_TRUE" ]; then
       pass "supports_reasoning: true count: $REASONING_TRUE_COUNT (expected $EXPECTED_REASONING_TRUE)"
     else
       fail "supports_reasoning: true count: $REASONING_TRUE_COUNT (expected $EXPECTED_REASONING_TRUE)"
     fi
     REASONING_FALSE_COUNT=$(grep -c 'supports_reasoning: false' "$CONFIG_FILE" 2>/dev/null || true); REASONING_FALSE_COUNT=${REASONING_FALSE_COUNT:-0}
-    EXPECTED_REASONING_FALSE=$(( (MODEL_COUNT - REASONING_COUNT) * 2 * KEY_COUNT ))
+    EXPECTED_REASONING_FALSE=$(( (MODEL_COUNT - REASONING_COUNT) * KEY_COUNT ))
     if [ "$REASONING_FALSE_COUNT" = "$EXPECTED_REASONING_FALSE" ]; then
       pass "supports_reasoning: false count: $REASONING_FALSE_COUNT (expected $EXPECTED_REASONING_FALSE)"
     else
       fail "supports_reasoning: false count: $REASONING_FALSE_COUNT (expected $EXPECTED_REASONING_FALSE)"
     fi
 
-    # supports_vision: VISION_COUNT models × 2 formats × keys = true
-    # Remaining (MODEL_COUNT - VISION_COUNT) models × 2 formats × keys = false
+    # supports_vision: VISION_COUNT models × 1 format × keys = true
+    # Remaining (MODEL_COUNT - VISION_COUNT) models × 1 format × keys = false
     VISION_TRUE_COUNT=$(grep -c 'supports_vision: true' "$CONFIG_FILE" 2>/dev/null || true); VISION_TRUE_COUNT=${VISION_TRUE_COUNT:-0}
-    EXPECTED_VISION_TRUE=$((VISION_COUNT * 2 * KEY_COUNT))
+    EXPECTED_VISION_TRUE=$((VISION_COUNT * KEY_COUNT))
     if [ "$VISION_TRUE_COUNT" = "$EXPECTED_VISION_TRUE" ]; then
       pass "supports_vision: true count: $VISION_TRUE_COUNT (expected $EXPECTED_VISION_TRUE)"
     else
       fail "supports_vision: true count: $VISION_TRUE_COUNT (expected $EXPECTED_VISION_TRUE)"
     fi
     VISION_FALSE_COUNT=$(grep -c 'supports_vision: false' "$CONFIG_FILE" 2>/dev/null || true); VISION_FALSE_COUNT=${VISION_FALSE_COUNT:-0}
-    EXPECTED_VISION_FALSE=$(( (MODEL_COUNT - VISION_COUNT) * 2 * KEY_COUNT ))
+    EXPECTED_VISION_FALSE=$(( (MODEL_COUNT - VISION_COUNT) * KEY_COUNT ))
     if [ "$VISION_FALSE_COUNT" = "$EXPECTED_VISION_FALSE" ]; then
       pass "supports_vision: false count: $VISION_FALSE_COUNT (expected $EXPECTED_VISION_FALSE)"
     else
@@ -483,11 +507,12 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
 
     # Off-peak pricing only on OFF_PEAK_PRICING models (both formats, all keys)
     # Verify each expected model has at least one off_peak_pricing block per format.
-    # Pattern matches both OpenAI (deepseek-v4.1-flash-1017) and Anthropic (claude-deepseek-v4.1-flash-1017) variants.
+    # Pattern matches both OpenAI (deepseek-v4.1-flash-1017) and Anthropic (claude-deepseek-v4.1-flash-1017) variants;
+    # only the Anthropic deployments carry the manual block (native cost map covers the OpenAI side).
     for off_peak_entry in "${OFF_PEAK_PRICING[@]}"; do
       off_peak_model="${off_peak_entry%%|*}"
       OFF_PEAK_FOR_MODEL=$(grep -A 20 "model_name: \\(claude-\\)\\?$off_peak_model" "$CONFIG_FILE" 2>/dev/null | grep -c 'off_peak_pricing:' || true); OFF_PEAK_FOR_MODEL=${OFF_PEAK_FOR_MODEL:-0}
-      EXPECTED_PER_MODEL=$((2 * KEY_COUNT))
+      EXPECTED_PER_MODEL=$KEY_COUNT
       if [ "$OFF_PEAK_FOR_MODEL" -ge "$EXPECTED_PER_MODEL" ]; then
         pass "Off-peak pricing present for $off_peak_model ($OFF_PEAK_FOR_MODEL blocks)"
       else

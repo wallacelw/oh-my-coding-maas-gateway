@@ -211,50 +211,57 @@ emit_deployment() {
   fi
   echo "      tpm: $tpm"
   echo "      rpm: $rpm"
-  echo "    model_info:"
-  echo "      max_tokens: $max_tokens"
-  echo "      max_input_tokens: $max_input"
-  echo "      max_output_tokens: $max_output"
-  echo "      input_cost_per_token: $input_cost"
-  echo "      output_cost_per_token: $output_cost"
-  if [ "${cache_read_cost:-0}" != "0" ]; then
-    echo "      cache_read_input_token_cost: $cache_read_cost"
-  fi
-  if [ "${cache_creation_cost:-0}" != "0" ]; then
-    echo "      cache_creation_input_token_cost: $cache_creation_cost"
-  fi
-  # Off-peak pricing (if configured for this model)
-  OFF_PEAK=$(get_off_peak_pricing "$model_name") || true
-  if [ -n "$OFF_PEAK" ]; then
-    IFS='|' read -r op_hours op_input op_output op_cache <<< "$OFF_PEAK"
-    echo "      off_peak_pricing:"
-    echo "        hours_utc: \"$op_hours\""
-    echo "        input_cost_per_token: $op_input"
-    echo "        output_cost_per_token: $op_output"
-    if [ "${op_cache:-0}" != "0" ]; then
-      echo "        cache_read_input_token_cost: $op_cache"
+  # model_info: only the Anthropic-format (claude-*) passthrough needs it —
+  # LiteLLM does not know "anthropic/<model>" so pricing, limits, and
+  # capability flags must be declared. The OpenAI-format deployments use
+  # the native huawei_maas/<model> provider, whose cost-map entry supplies
+  # everything (including off-peak pricing) — no model_info is emitted.
+  if [ "$provider_prefix" = "anthropic/" ]; then
+    echo "    model_info:"
+    echo "      max_tokens: $max_tokens"
+    echo "      max_input_tokens: $max_input"
+    echo "      max_output_tokens: $max_output"
+    echo "      input_cost_per_token: $input_cost"
+    echo "      output_cost_per_token: $output_cost"
+    if [ "${cache_read_cost:-0}" != "0" ]; then
+      echo "      cache_read_input_token_cost: $cache_read_cost"
     fi
+    if [ "${cache_creation_cost:-0}" != "0" ]; then
+      echo "      cache_creation_input_token_cost: $cache_creation_cost"
+    fi
+    # Off-peak pricing (if configured for this model)
+    OFF_PEAK=$(get_off_peak_pricing "$model_name") || true
+    if [ -n "$OFF_PEAK" ]; then
+      IFS='|' read -r op_hours op_input op_output op_cache <<< "$OFF_PEAK"
+      echo "      off_peak_pricing:"
+      echo "        hours_utc: \"$op_hours\""
+      echo "        input_cost_per_token: $op_input"
+      echo "        output_cost_per_token: $op_output"
+      if [ "${op_cache:-0}" != "0" ]; then
+        echo "        cache_read_input_token_cost: $op_cache"
+      fi
+    fi
+    # Capability flags and metadata
+    echo "      mode: chat"
+    echo "      supports_function_calling: true"
+    if [ "${cache_read_cost:-0}" != "0" ]; then
+      echo "      supports_prompt_caching: true"
+    else
+      echo "      supports_prompt_caching: false"
+    fi
+    if supports_reasoning "$model_name"; then
+      echo "      supports_reasoning: true"
+    else
+      echo "      supports_reasoning: false"
+    fi
+    if supports_vision "$model_name"; then
+      echo "      supports_vision: true"
+    else
+      echo "      supports_vision: false"
+    fi
+    echo "      description: \"$model_name on Huawei Cloud MaaS\""
+    echo "      organization: Huawei Cloud"
   fi
-  # Capability flags and metadata
-  echo "      mode: chat"
-  echo "      supports_function_calling: true"
-  if [ "${cache_read_cost:-0}" != "0" ]; then
-    echo "      supports_prompt_caching: true"
-  else
-    echo "      supports_prompt_caching: false"
-  fi
-  if supports_reasoning "$model_name"; then
-    echo "      supports_reasoning: true"
-  else
-    echo "      supports_reasoning: false"
-  fi
-  if supports_vision "$model_name"; then
-    echo "      supports_vision: true"
-  else
-    echo "      supports_vision: false"
-  fi
-  echo "      description: \"$model_name on Huawei Cloud MaaS\""
-  echo "      organization: Huawei Cloud"
   echo ""
 }
 
@@ -274,7 +281,7 @@ trap 'rm -f "$CONFIG_OUT"' EXIT
 
   for model_entry in "${MODELS[@]}"; do
     for i in $(seq 0 $((KEY_COUNT - 1))); do
-      emit_deployment "$model_entry" "$i" "" "openai/" "HUAWEI_MAAS_API_BASE" "true"
+      emit_deployment "$model_entry" "$i" "" "huawei_maas/" "HUAWEI_MAAS_API_BASE" "true"
     done
   done
 
@@ -337,10 +344,13 @@ if [ "$DRY_RUN" = true ]; then
 elif [ -f "$CONFIG_FILE" ] && diff -q "$CONFIG_FILE" "$CONFIG_OUT" &>/dev/null; then
   log_dim "Config unchanged — skipping write"
   # Fix permissions even when content unchanged (a loose umask or external
-  # edit may have left config.yaml non-600).
-  if [ "$(stat -c '%a' "$CONFIG_FILE" 2>/dev/null)" != "600" ]; then
-    chmod 600 "$CONFIG_FILE"
-    log_ok "Fixed permissions: $CONFIG_FILE (600)"
+  # edit may have left config.yaml non-644). 644 — not 600 — because the
+  # LiteLLM image (v1.111+) runs as non-root UID 65532 and must read the
+  # mounted config; the file holds no secrets (all keys use os.environ/
+  # indirection, injected via env_file).
+  if [ "$(stat -c '%a' "$CONFIG_FILE" 2>/dev/null)" != "644" ]; then
+    chmod 644 "$CONFIG_FILE"
+    log_ok "Fixed permissions: $CONFIG_FILE (644)"
   fi
   # Record freshness without rewriting content: 01_env rewrites .env on
   # every run, so an untouched mtime would make 05's H5 warn ".env newer
@@ -354,7 +364,7 @@ else
     fi
   fi
   cat "$CONFIG_OUT" > "$CONFIG_FILE"
-  chmod 600 "$CONFIG_FILE"
+  chmod 644 "$CONFIG_FILE"
   log_ok "Generated: $CONFIG_FILE"
 fi
 log_info "Deployments: ${TOTAL_DEPLOYMENTS} total (${KEY_COUNT} per model × ${MODEL_COUNT} models × 2 formats)"

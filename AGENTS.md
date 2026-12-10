@@ -353,7 +353,7 @@ scripts/          — install pipeline (bootstrap, numbered steps 01-07 + 03a-03
 scripts/helpers/   — shared helper libraries (prereqs, keys, common, models, skills, mcp, versions, grafana_shots)
 skills/            — vendored agent tool bundle skills (drawio), installed by 04_skills_mcps.sh
 configs/          — component configs grouped by service
-configs/litellm/   — LiteLLM config, entrypoint, template
+configs/litellm/   — LiteLLM config (config.yaml, emitted inline by 02_litellm.sh)
 configs/prometheus/ — Prometheus config
 configs/grafana/   — Grafana dashboards and provisioning
 configs/opencode/  — opencode + slim plugin templates

@@ -6,13 +6,20 @@
 # 03d_pi.sh (Pi agent config), and bootstrap.sh (helper sourcing for
 # the install pipeline).
 #
+# Upstream wiring: OpenAI-format deployments use LiteLLM's native
+# huawei_maas/<model> provider (openai_like registry — pricing, context
+# limits, capability flags, and off-peak pricing come from LiteLLM's
+# built-in cost map; no model_info is emitted for them). Anthropic-format
+# deployments (claude-* passthrough for Claude Code) use the custom
+# anthropic/ provider, which LiteLLM does not know — the cost/limit/capability
+# fields below feed ONLY those deployments' model_info.
+#
 # To add/remove a model: edit this file, then update opencode.json.template
 # and model_catalog.json. If the model surfaces
 # reasoning (reasoning_effort pass-through or thinking mode), add it to
-# REASONING_MODELS. If it has off-peak pricing, add it to OFF_PEAK_PRICING.
-# If it accepts image input (multimodal), add it to VISION_MODELS and set
-# modalities to include "image" in input on its opencode.json.template
-# entries. Update
+# REASONING_MODELS. If it accepts image input (multimodal), add it to
+# VISION_MODELS and set modalities to include "image" in input on its
+# opencode.json.template entries. Update
 # configs/opencode/oh-my-opencode-slim.json.template only if agents
 # should be assigned the new model.
 #
@@ -21,22 +28,28 @@
 # cache_creation_cost: cost per token for cache write (0 if no cache support)
 # Limits per official MaaS model list (support.huaweicloud.com/model-list-maas):
 # RPM 100, TPM 2,000,000 per key per model.
+# Costs per Huawei MaaS price sheet (support.huaweicloud.com/intl/en-us/
+# price-maas/price-maas-0002.html) — must match LiteLLM's huawei_maas/*
+# cost-map rows (verified: glm-5.3 1.4e-6/4.4e-6/2.6e-7,
+# deepseek-v4.1-flash-1017 3e-7/1.2e-6/6e-9).
 
 MODELS=(
   "glm-5.3:2000000:100:1000000:1000000:128000:0.0000014:0.0000044:0.00000026:0"
-  "deepseek-v4.1-flash-1017:2000000:100:1000000:1000000:384000:0.0000003:0.0000012:0.00000003:0"
+  "deepseek-v4.1-flash-1017:2000000:100:1000000:1000000:384000:0.0000003:0.0000012:0.000000006:0"
 )
 
 MODEL_COUNT=${#MODELS[@]}
 # Total deployments = keys × models × 2 formats (OpenAI + Anthropic)
 
 # Off-peak pricing (Huawei MaaS Period 2: 21:00-07:59 GMT+8 = 13:00-00:00 UTC;
-# 50% of peak for deepseek-v4.1-flash-1017; glm-5.3 has flat pricing)
+# 50% of peak for deepseek-v4.1-flash-1017; glm-5.3 has flat pricing).
+# Anthropic-format deployments only — the native huawei_maas cost map
+# already carries this schedule for OpenAI-format deployments.
 # Format: model_name|hours_utc|input_cost|output_cost|cache_read_cost
 # Only models with off-peak pricing are listed. Rates are absolute values.
 # off_peak_pricing goes in model_info (NOT litellm_params) per LiteLLM docs.
 OFF_PEAK_PRICING=(
-  "deepseek-v4.1-flash-1017|13:00-00:00|0.00000015|0.0000006|0.000000015"
+  "deepseek-v4.1-flash-1017|13:00-00:00|0.00000015|0.0000006|0.000000003"
 )
 
 # Models that surface reasoning — via reasoning_effort pass-through

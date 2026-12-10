@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-11
+
+### Changed — native Huawei MaaS provider + LiteLLM v1.113.1
+
+- **OpenAI-format deployments now use LiteLLM's native `huawei_maas/<model>`
+  upstream** (openai_like registry provider, landed upstream in v1.112.0).
+  Client-facing model names are unchanged (glm-5.3,
+  deepseek-v4.1-flash-1017) — zero tool-config churn. LiteLLM's built-in
+  cost map supplies pricing, context limits, capability flags, and
+  deepseek's off-peak schedule; no model_info is emitted for these
+  deployments. Verified live: the gateway resolves
+  huawei_maas/deepseek-v4.1-flash-1017 with cache-read 6e-9, max output
+  384000, and the native off-peak window active.
+- **Anthropic-format (claude-\*) deployments keep the `anthropic/`
+  passthrough** (Claude Code fidelity) with **corrected manual pricing**:
+  deepseek cache-read 3e-8 → 6e-9 (peak) and off-peak cache 1.5e-8 → 3e-9,
+  matching Huawei's price sheet and LiteLLM's native rows — fixes a 5×
+  cache-read overcharge in spend tracking.
+- **LiteLLM v1.109.4 → v1.113.1** (staged: Postgres dump backup taken;
+  startup verified — the Rust-only router accepts usage-based-routing-v2).
+- **Custom entrypoint.sh removed** — its health-probe sed has been a no-op
+  since LiteLLM v1.97.0, and v1.113.1's image moved the real entrypoint
+  (`/app/docker-entrypoint.sh`); the image's own entrypoint now runs
+  directly.
+- **config.yaml permissions 600 → 644**: v1.111+ images run as non-root UID
+  65532, which must read the mounted config; the file holds no secrets
+  (all credentials use `os.environ/` indirection, injected via env_file).
+- **05_validate Section A**: model_info-derived counts now expect
+  Anthropic-only deployments; new checks assert the native huawei_maas
+  upstream count and that manual model_info is confined to the Anthropic
+  side.
+- **Verified end-to-end**: all four tool virtual keys tested through the
+  new configuration — opencode (`/v1/chat/completions`), codex
+  (`/v1/responses` via the chat-completions bridge), claude
+  (`/v1/messages` Anthropic passthrough), pi (`/v1/chat/completions`) —
+  with spend attributed correctly per key alias.
+
 ## [2.0.0] - 2026-12-11
 
 ### Changed — OpenCode v2 migration (breaking)
