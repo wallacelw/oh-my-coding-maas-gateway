@@ -69,16 +69,80 @@ The decisive quote (burst-practice doc, "Application Scope of Rate Limiting"):
 > the model's rate limit**, because the underlying compute resource pool is
 > shared."
 
+## 2b. Empirical verification (live experiment, 2026-12-11 ~14:35–14:55 UTC)
+
+The user requested active verification before gating. Experiment design:
+direct-to-Huawei (bypassing LiteLLM — the router's retries/cooldowns would
+contaminate measurement), on the **deepseek-v4.1-flash-1017 pool** (this
+session itself runs on glm-5.3 through the same keys — testing glm would
+have self-DoS'd the session; pools are per model), tiny payloads (~30
+tokens, so RPM binds and TPM never does), 3 keys verified genuinely
+distinct by md5 fingerprint (and: the unsuffixed `HUAWEI_MAAS_API_KEY` =
+key_0, same fingerprint). ~500 requests total, ≈ $0.01.
+
+### Main burst — 3 keys × 110 requests, interleaved, 4 concurrent per key (~54 s)
+
+**Result: 163 × 200, 167 × 429. Per-key hypothesis refuted empirically.**
+
+| Evidence | Per-key prediction | Observed |
+|---|---|---|
+| Successes per key | ~100+ each (each key under its own 100/min) | **48 / 67 / 48** |
+| Total successes | ~330 | **163** |
+| First 429 | not before global ~300 | **global request #1** (12 concurrent at t=0; per-key 4/s would have allowed all 12) |
+| Sustained success rate | up to 12/s (3 × 4/s) | **~3/s ≈ the account-wide 4/s QPS cap** |
+
+The 429 bodies name the limits explicitly — two distinct layers:
+
+- **134 × `"The rate limit 4 per second has been exceeded"`** (ModelArts.81101)
+- **33 × `"The rate limit 100 per minute has been exceeded"`** (ModelArts.81101)
+
+### New facts the experiment surfaced
+
+1. **A separate 4 QPS burst cap** (account-wide) — not RPM/60 (≈1.67/s) as
+   the FAQ suggested. The historical CHANGELOG note ("MaaS's 4 rps per-key
+   limit", 1.33.0 era) was this same limit, mis-scoped as per-key.
+2. **Stability protection (ModelArts.81111)** — after sustained 429
+   storms, the platform throttles hard (~1/s observed) and **sticky**
+   (10+ minutes, beyond the docs' 5-minute example). It is account-wide
+   across keys AND endpoints: a light probe during protection showed
+   openai/key_1 and anthropic/key_2 throttled identically (1 of 8
+   succeeded). This is the strongest empirical confirmation of
+   endpoint-pool sharing, on top of the docs' "multiple access points"
+   clause.
+3. **Anthropic endpoint strictness**: requires block-array content
+   (`[{"type":"text","text":…}]`); string content → `ModelArts.81001` 400.
+   LiteLLM/Claude Code already send arrays, so the gateway is unaffected —
+   noted as a debugging trap (a malformed request produced "Failed to
+   format request body" even when the actual defect was in a header).
+4. **TPM scope not tested empirically** (a 2M-token/minute test costs
+   ~$0.60+ and hammers the account); the docs scope RPM and TPM identically
+   (per account per model), and the RPM half is now verified.
+
+### Verdict
+
+**Per-account, shared across all keys and both endpoints — confirmed
+empirically, matching the docs.** The declared 600 RPM / 12M TPM per model
+is ~6× the real 100 RPM / 2M TPM ceiling, with a 4 QPS burst cap and
+stability protection on top. The over-declared values don't just mislead
+the router — under load they invite 429 storms that trigger 81111
+protection, which then throttles the whole model pool account-wide.
+
+*Test harness retained at `/tmp/opencode/ratelimit_test/` (ephemeral);
+raw results in `results.tsv` there.*
+
 ## 3. Items for decision
 
 ### 1a-1 [PROPOSE — central] Correct rpm/tpm to account-scoped reality
 
-**Finding**: the catalog's "per key per model" premise is wrong. Upstream
-enforces **one 100 RPM / 2M TPM pool per model per primary account**, shared
-across all keys, sub-accounts, and access points. Our 6 deployments per model
-declare 600 RPM / 12M TPM — **~6× the real ceiling**. Under load the router
-will happily send 6× the ceiling and converge only via upstream 429 storms
-(`ModelArts.81101/81114`) + cooldown, instead of honest early rejection.
+**Finding**: the catalog's "per key per model" premise is wrong — now
+**confirmed empirically** (§2b), not just by docs. Upstream enforces **one
+100 RPM / 2M TPM pool per model per primary account**, shared across all
+keys, sub-accounts, and access points, plus a **4 QPS burst cap** and
+**stability protection (81111)** that engages on 429 storms. Our 6
+deployments per model declare 600 RPM / 12M TPM — **~6× the real ceiling**.
+Under load the router will happily send 6× the ceiling and converge only
+via upstream 429 storms + 81111 protection, instead of honest early
+rejection.
 
 **Options**:
 
@@ -120,16 +184,15 @@ the factual premise).
 
 ### 1a-5 [QUESTION] Key topology: keep 3 keys or simplify to 1?
 
-The original rationale for 3 keys (throughput multiplication) is refuted.
-What 3 keys still buy:
+The original rationale for 3 keys (throughput multiplication) is refuted —
+empirically now, not just by docs: the burst showed every key drawing from
+the same 4 QPS / 100 RPM pool (§2b). What 3 keys still buy:
 
 - **Rotation without downtime** (delete = immediate invalidation; new keys
   take a few minutes to become valid — swap one key at a time).
-- Possible per-key QPS headroom: a historical observation (CHANGELOG 1.33.0
-  era, "MaaS's 4 rps per-key limit") suggests a per-key QPS cap may exist
-  even though current docs don't document one — unverified.
-- Per-key cost reporting exists in the MaaS console, but is meaningless
-  here (all keys serve the same round-robin traffic).
+- Nothing else measurable: the historical "4 rps per-key" observation was
+  the account-wide QPS cap mis-scoped; per-key cost reporting is
+  meaningless when all keys serve the same round-robin traffic.
 
 Facts: 30 keys/account allowed; keys are region-locked; no per-key hard
 spend caps (budget alerts are account-level only). **Recommendation: keep
@@ -193,18 +256,22 @@ CN-Hong Kong", yet our ap-southeast-1 Anthropic endpoint works (17h
 healthy, serving traffic). Flagged for awareness; worth confirming with
 Huawei support if it ever breaks. No config change proposed.
 
-### 1a-13 [KEEP — informational] Operational notes from the docs
+### 1a-13 [KEEP — informational] Operational notes from the docs + experiment
 
 - Default `max_completion_tokens`/`max_tokens` is **64K** for both models
   when clients don't set it (not the 128K/384K maximum).
 - `frequency_penalty`/`presence_penalty` unsupported on deepseek
   (`drop_params: True` already strips them).
-- RPM may be enforced at QPS granularity (RPM/60): bursts under the
-  minute total can still 429 (`ModelArts.81101`).
-- Keep token-consumption growth ≤20%/minute; TPM-429 storms can trigger a
-  follow-on QPS cut (e.g. >20% TPM-limited in 3 min → QPS capped at 60%
-  for 5 min). Platform does server-side queuing and may circuit-break
-  heavy tenants.
+- **Burst cap: 4 QPS per account per model** (empirically observed,
+  `ModelArts.81101` "rate limit 4 per second") — bursts above ~4
+  concurrent requests to one model 429 even when far under the minute
+  total. LiteLLM's `RateLimitErrorAllowedFails: 3` + `cooldown_time: 60`
+  absorb these; the per-deployment `rpm` field cannot express a QPS cap.
+- **Stability protection (`ModelArts.81111`)**: sustained 429 storms
+  trigger a hard account-wide throttle (~1/s observed) that outlasts the
+  storm (10+ min observed) — the practical argument against over-declaring
+  capacity: over-declaration invites the storms that trigger it.
+- Keep token-consumption growth ≤20%/minute (docs guidance).
 - glm-5.3 thinking is always on ("cannot be disabled"); deepseek thinking
   is configurable (`thinking.type` enabled/disabled).
 
