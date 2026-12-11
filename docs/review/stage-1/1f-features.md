@@ -1,6 +1,6 @@
 # Stage 1f — LiteLLM features to explore (dossier)
 
-Status: **FOR REVIEW** — gate 1f
+Status: **IMPLEMENTED — awaiting evidence gate** (decisions 2026-12-12)
 Built: 2026-12-12 · branch `opencode-v2` @ `6193d4b` (VERSION 2.1.2)
 
 ## Evidence base
@@ -138,3 +138,35 @@ logs come out as JSON with ERROR level; `./scripts/05_validate.sh
    + json_logs + LITELLM_LOG=ERROR + LITELLM_MODE=PRODUCTION)?
 3. **1f-4/5/6**: confirm the three skips (Rust fast-path, batch writes,
    deprecations check)?
+
+## 5. Gate decisions & implementation record (2026-12-12)
+
+**Decisions (user, per-item):** alerting **skipped** (how-to-add-later
+documented); hardening bundle applied; all three skips confirmed.
+
+**Implemented:**
+
+- `02_litellm.sh`: `trusted_proxy_ranges: []` (general_settings, with
+  the do-not-use-127.0.0.1/32 rationale) and `json_logs: true`
+  (litellm_settings).
+- `docker-compose.yml`: `LITELLM_LOG: "ERROR"` and
+  `LITELLM_MODE: "PRODUCTION"` in the litellm environment.
+- `05_validate.sh`: new check — "Security: trusted_proxy_ranges [] set
+  (per-source login limiter active)" (pass/warn).
+- `REFERENCE.md`: settings-table rows + a "Deliberately not enabled"
+  section documenting the response-caching, Rust fast-path,
+  `proxy_batch_write_at`, `/model/deprecations`, and alerting decisions
+  (the alerting entry is a how-to-add-later recipe).
+- Live box: config regenerated, stack recreated and healthy; container
+  logs now emit structured JSON.
+
+**Validation evidence (2026-12-12):**
+
+- Live config carries `trusted_proxy_ranges: []` and a single
+  `json_logs: true` (a transient duplicate-line emission bug was caught
+  by the config diff and fixed before commit).
+- `./scripts/05_validate.sh --skip-codex` → **169 passed, 0 failed,
+  1 warning out of 170** (the new trusted_proxy_ranges check passes;
+  the known rea BYO-engines warning remains).
+- Container logs render as JSON (`json_logs` active); the
+  trusted_proxy_ranges startup warning is gone.

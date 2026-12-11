@@ -22,6 +22,8 @@ services:
       DATABASE_URL: "postgresql://llmproxy:${DB_PASSWORD:?DB_PASSWORD must be set in .env}@db:5432/litellm"
       STORE_MODEL_IN_DB: "True"
       LITELLM_DISABLE_NO_REDIS_WARNING: "true"
+      LITELLM_LOG: "ERROR" # prod.md: cut per-request INFO noise (json_logs keeps structure)
+      LITELLM_MODE: "PRODUCTION" # prod.md: disable in-process load_dotenv() — a stray local .env cannot inject credentials
     # NOTE: env_file injects ALL .env vars into this container.
     # Only add vars needed by LiteLLM to .env — unrelated secrets will leak.
     # Acceptable because: (1) vars are container-local and not exposed to host,

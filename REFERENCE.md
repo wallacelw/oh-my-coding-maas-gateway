@@ -429,6 +429,29 @@ failure without it):
    writes.
 5. Multi-pod background-job election without `LITELLM_JOB_ROLE`.
 
+### Deliberately not enabled
+
+Reviewed and skipped with reasoning (1e/1f dossiers):
+
+- **Response caching** — see the Redis section above (useless for
+  agentic traffic; semantic mode actively harmful).
+- **Rust `/v1/messages` fast-path** (`LITELLM_RUST_FIRST`) — serves only
+  `/v1/messages` (our traffic is `/chat/completions`); its admission rule
+  requires Anthropic/Azure/Bedrock/Vertex providers, ambiguous for our
+  custom `anthropic/`-prefixed Huawei deployments. Zero value + risk.
+- **`proxy_batch_write_at`** — default 10 s is fine at ~3K
+  requests/day; graceful shutdown flushes the buffer.
+- **`/model/deprecations`** as a check — empty for `huawei_maas` models
+  (no catalog retirement dates); becomes useful only with manual
+  `model_info.deprecation_date` annotations.
+- **Spend/health alerting** — skipped for now; to add later: put
+  `SLACK_WEBHOOK_URL` in `.env`, then add to `general_settings`:
+  `alerting: ["slack"]`, `alerting_threshold: 300`,
+  `spend_report_frequency: "7d"`, an `alert_types` allowlist, digest mode
+  for `llm_too_slow`, and `litellm_settings.redact_messages_in_exceptions:
+  true` (alerts otherwise include message content). Works without Redis
+  at 1 worker.
+
 ### model_info
 
 The Anthropic-format (`claude-*`) passthrough deployments carry manual
@@ -475,6 +498,7 @@ below describe the manual block:
 | `router_settings.cooldown_time` | 5 | Seconds to cool down a benched deployment; inert for 429s (lone-deployment protection — no rate-limit policy set) |
 | `router_settings.allowed_fails` | 1 | Non-429 failures before cooldown (window = `cooldown_time`) |
 | `router_settings.enable_pre_call_checks` | `true` | Pre-call context-window filtering. Oversized prompts fail fast with a context-window error instead of going upstream. NOT a tpm/rpm control |
+| `general_settings.trusted_proxy_ranges` | `[]` | Direct connections (localhost-bound): activates the per-source failed-login limiter; `[]` is the documented value — not `["127.0.0.1/32"]` (that would trust `X-Forwarded-For`) |
 | `general_settings.database_connection_pool_limit` | 10 | Max PostgreSQL connection pool size |
 | `general_settings.database_connection_timeout` | 60 | DB connection acquisition timeout (seconds) |
 | `general_settings.disable_error_logs` | `True` | Keep LLM exceptions out of the DB (container logs / Prometheus instead) |

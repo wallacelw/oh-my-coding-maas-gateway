@@ -404,6 +404,13 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
     else
       warn "Router: enable_pre_call_checks missing — oversized prompts go upstream instead of failing fast"
     fi
+    # trusted_proxy_ranges: activates the per-source failed-login limiter
+    # ([] = direct connections, the documented value for this deployment)
+    if grep -q 'trusted_proxy_ranges: \[\]' "$CONFIG_FILE" 2>/dev/null; then
+      pass "Security: trusted_proxy_ranges [] set (per-source login limiter active)"
+    else
+      warn "Security: trusted_proxy_ranges not set to [] — per-source failed-login limiter inactive (startup warning)"
+    fi
     # Rate-limit allowed_fails_policy must be ABSENT: with one deployment per
     # model_name, any RateLimitErrorAllowedFails value bypasses LiteLLM's
     # lone-deployment protection and converts upstream 429 bursts into
