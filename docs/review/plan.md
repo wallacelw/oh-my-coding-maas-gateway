@@ -96,4 +96,4 @@ the complete gate log reviewed, then the merge gate: merge `opencode-v2` →
 
 | Phase | Dossier committed | Decisions | Implemented | Validated | Gate |
 |---|---|---|---|---|---|
-| — | — | — | — | — | — |
+| 1a | ✓ `stage-1/1a-deployments.md` | pending review | — | — | — |
