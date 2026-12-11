@@ -196,6 +196,13 @@ if ! validate_catalog; then
   exit 1
 fi
 
+# ── Branding ──
+# Huawei logo (Wikipedia-hosted render): Admin UI chrome (ui_theme_config)
+# AND the per-model provider icon (model_info.logo_url — the UI derives
+# icons from the model-string prefix, huawei_maas has no shipped icon, and
+# logo_url is the supported per-model override; see the 1c review dossier).
+HUAWEI_LOGO_URL="https://upload.wikimedia.org/wikipedia/en/thumb/0/04/Huawei_Standard_logo.svg/3840px-Huawei_Standard_logo.svg.png"
+
 # ── Generate config ──
 
 # emit_deployment <model_entry> <name_prefix> <provider_prefix> <api_base_env> <bridge>
@@ -218,15 +225,20 @@ emit_deployment() {
   fi
   echo "      tpm: $tpm"
   echo "      rpm: $rpm"
-  # model_info: only the Anthropic-format (claude-*) passthrough needs it —
-  # LiteLLM does not know "anthropic/<model>" so pricing, limits, and
-  # capability flags must be declared. The OpenAI-format deployments use
-  # the native huawei_maas/<model> provider, whose cost-map entry supplies
-  # pricing, limits, capabilities, and off-peak pricing — no model_info is
-  # emitted for them (use_chat_completions_api above is unrelated: it is
-  # the Responses-API bridge, not a model_info substitute).
+  # model_info: only the Anthropic-format (claude-*) passthrough needs
+  # pricing/limits/capability declarations — LiteLLM does not know
+  # "anthropic/<model>" so those must be declared manually. The OpenAI-format
+  # deployments use the native huawei_maas/<model> provider, whose cost-map
+  # entry supplies pricing, limits, capabilities, and off-peak pricing —
+  # their model_info carries ONLY the display logo_url (the Admin UI derives
+  # the provider icon from the model-string prefix; huawei_maas has no
+  # shipped icon, so without the override the row shows a generic letter
+  # avatar — and the anthropic/ prefix would show an Anthropic icon).
+  # use_chat_completions_api above is unrelated: it is the Responses-API
+  # bridge, not a model_info substitute.
   if [ "$provider_prefix" = "anthropic/" ]; then
     echo "    model_info:"
+    echo "      logo_url: \"$HUAWEI_LOGO_URL\""
     echo "      max_tokens: $max_tokens"
     echo "      max_input_tokens: $max_input"
     echo "      max_output_tokens: $max_output"
@@ -275,6 +287,12 @@ emit_deployment() {
     fi
     echo "      description: \"$model_name on Huawei Cloud MaaS\""
     echo "      organization: Huawei Cloud"
+  else
+    # Display-only override for the native deployments (see the comment
+    # above): pricing/limits still come from the cost map — the merge in
+    # /v2/model/info preserves custom keys and stamps cost-map fields.
+    echo "    model_info:"
+    echo "      logo_url: \"$HUAWEI_LOGO_URL\""
   fi
   echo ""
 }
@@ -323,8 +341,8 @@ trap 'rm -f "$CONFIG_OUT"' EXIT
   echo "  prometheus_initialize_budget_metrics: true"
   echo "  require_auth_for_metrics_endpoint: false"
   echo "  ui_theme_config:"
-  echo "    logo_url: \"https://upload.wikimedia.org/wikipedia/en/thumb/0/04/Huawei_Standard_logo.svg/3840px-Huawei_Standard_logo.svg.png\""
-  echo "    favicon_url: \"https://upload.wikimedia.org/wikipedia/en/thumb/0/04/Huawei_Standard_logo.svg/3840px-Huawei_Standard_logo.svg.png\""
+  echo "    logo_url: \"$HUAWEI_LOGO_URL\""
+  echo "    favicon_url: \"$HUAWEI_LOGO_URL\""
   echo ""
   echo "router_settings:"
   echo "  routing_strategy: $ROUTING_STRATEGY"

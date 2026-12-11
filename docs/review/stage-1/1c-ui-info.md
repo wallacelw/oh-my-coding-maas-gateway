@@ -1,6 +1,6 @@
 # Stage 1c — Admin UI model display (dossier)
 
-Status: **FOR REVIEW** — gate 1c
+Status: **IMPLEMENTED — awaiting evidence gate** (decisions 2026-12-12)
 Built: 2026-12-12 · branch `opencode-v2` @ `0951f1f` (VERSION 2.1.2)
 
 ## Evidence base
@@ -152,3 +152,38 @@ on all deployments; `./scripts/05_validate.sh --skip-codex` full pass
 2. **1c-3**: accept the prefix-derived provider text (recommended) or
    pursue a custom UI build?
 3. **1c-6**: add the change-password-gate note to INSTALLATION?
+
+## 7. Gate decisions & implementation record (2026-12-12)
+
+**Decisions (user, per-item):** 1c-1/2 applied (logo_url on all 4
+deployments); 1c-3 accept + document the prefix text; 1c-6 document the
+password gate.
+
+**Implemented:**
+
+- `02_litellm.sh`: `HUAWEI_LOGO_URL` const (shared by `ui_theme_config`
+  and the per-model override); `model_info.logo_url` emitted on all 4
+  deployments — a logo-only block on the OpenAI format (pricing/limits
+  still from the native cost map), an added line in the Anthropic
+  block; comments updated (the "no model_info" wording replaced with the
+  display-override explanation).
+- `REFERENCE.md`: config example (both formats), model_info table
+  (`logo_url` row), Provider Types prose, and the provider-display note
+  (accepted prefix text with the reasoning + dossier pointer).
+- `INSTALLATION.md`: the forced change-password gate note (first admin
+  login; update the `.env` record after).
+- Live box: config regenerated, LiteLLM recreated, healthy (~15 s).
+
+**Validation evidence (2026-12-12):**
+
+- `/v1/model/info`: `logo_url` present on all 4 deployments.
+- **Visual verification** (fresh playwright capture, vision-agent
+  analysis): all 4 rows display the Huawei logo (red flower +
+  "HUAWEI" wordmark); the Anthropic "A" icon is **gone**; no broken
+  images; pricing/layout unchanged. The `claude-*` sub-line still reads
+  `anthropic/…` — the accepted 1c-3 residual, documented in REFERENCE.
+- `./scripts/05_validate.sh --skip-codex` → **168 passed, 0 failed,
+  1 warning out of 169** (the logo-only model_info adds no counted
+  fields; the known rea BYO-engines warning remains).
+- Login with the rotated admin password lands directly on the dashboard
+  (the change-password gate is cleared and documented).

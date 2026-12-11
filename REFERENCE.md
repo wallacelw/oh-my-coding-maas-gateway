@@ -245,8 +245,12 @@ model_list:
       use_chat_completions_api: true       # bridge Responses → Chat Completions (for Codex CLI)
       tpm: 2000000
       rpm: 100
-    # No model_info: the native huawei_maas/<model> cost-map entry supplies
-    # pricing, context limits, capability flags, and off-peak rates.
+    model_info:
+      logo_url: "https://…/Huawei_Standard_logo.svg/…png"  # display-only icon override
+    # No pricing/limits model_info: the native huawei_maas/<model> cost-map
+    # entry supplies pricing, context limits, capability flags, and
+    # off-peak rates. logo_url is display-only (the Admin UI derives the
+    # provider icon from the model prefix; huawei_maas has no shipped icon).
 
   # ── Anthropic deployments (for Claude Code CLI) ──
   - model_name: claude-glm-5.3             # claude- prefix
@@ -257,6 +261,7 @@ model_list:
       tpm: 2000000
       rpm: 100
     model_info:                            # manual — LiteLLM has no anthropic/<model> cost map
+      logo_url: "https://…/Huawei_Standard_logo.svg/…png"  # display-only icon override
       max_tokens: 128000                   # max output (LiteLLM cost-map semantics)
       max_input_tokens: 1000000
       max_output_tokens: 128000
@@ -305,8 +310,9 @@ Two provider types, each pointing to a different Huawei MaaS endpoint:
 
 - **OpenAI format** — routes to LiteLLM's native `huawei_maas/` provider (the
   `openai_like` registry). Its built-in cost map supplies pricing, context
-  limits, capability flags, and off-peak rates, so these deployments carry no
-  `model_info`. The upstream endpoint is `HUAWEI_MAAS_API_BASE`, authenticated
+  limits, capability flags, and off-peak rates, so these deployments carry
+  no pricing/limits `model_info` — only the display `logo_url`. The upstream
+  endpoint is `HUAWEI_MAAS_API_BASE`, authenticated
   with `HUAWEI_MAAS_API_KEY`.
 - **Anthropic format** — routes to the custom `anthropic/` provider, which
   LiteLLM does not know, so each deployment carries manual `model_info`
@@ -331,6 +337,15 @@ The `claude-` prefix on Anthropic `model_name` avoids routing conflicts.
 LiteLLM routes by `model_name`, not by request format. Without the prefix,
 a `/v1/messages` request could hit the OpenAI deployment, triggering a broken
 Anthropic→OpenAI→Anthropic translation that drops content.
+
+**Provider display note** (1c review): the Admin UI derives each model's
+provider icon and text from the `litellm_params.model` prefix, so the
+`claude-*` rows read `anthropic/…` — technically accurate (they route via
+the `anthropic/` handler to Huawei's Anthropic-compatible endpoint) but
+visually misleading. The per-model `model_info.logo_url` (Huawei logo) is
+the supported override and is set on all four deployments; the prefix text
+itself is not config-changeable (only a custom UI build could relabel it —
+deliberately not pursued; see `docs/review/stage-1/1c-ui-info.md`).
 
 ### OpenAI Bridge
 
@@ -377,14 +392,16 @@ required to scale workers safely.
 
 ### model_info
 
-Only the Anthropic-format (`claude-*`) passthrough deployments carry manual
+The Anthropic-format (`claude-*`) passthrough deployments carry manual
 `model_info` — LiteLLM has no `anthropic/<model>` cost-map entry, so pricing,
 limits, capability flags, and off-peak rates must be declared. The
-OpenAI-format deployments use the native `huawei_maas/` cost map and emit no
-`model_info`. The fields below describe that manual block:
+OpenAI-format deployments use the native `huawei_maas/` cost map for all of
+that; their `model_info` carries only the display `logo_url`. The fields
+below describe the manual block:
 
 | Field | Purpose |
 |-------|---------|
+| `logo_url` | Display-only: per-model provider-icon override in the Admin UI (preferred over the prefix-derived icon — `huawei_maas` ships no icon, and the `anthropic/` prefix would otherwise render an Anthropic icon) |
 | `max_tokens` | Max output tokens (LiteLLM cost-map semantics — mirrors the native `huawei_maas/*` rows; not the context window) |
 | `max_input_tokens` | Input token limit (the context window) |
 | `max_output_tokens` | Output token limit |

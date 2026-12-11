@@ -670,6 +670,11 @@ pi
   `/user/update` (e.g. `admin@localhost.dev`) — record its password in `.env`
   as `LITELLM_UI_PASSWORD` (Proxy Auth section; placeholder until filled).
   Env-credential login is disabled; the master key cannot sign in to the UI.
+  Note: on first login the dashboard **forces a password change** (admin-set
+  passwords are flagged "temporary" — "Your password must be changed before
+  you can use the dashboard"). After changing it, update the
+  `LITELLM_UI_PASSWORD` record in `.env` to match (the DB hash is
+  authoritative; `.env` is the record).
 - **Prometheus:** `http://127.0.0.1:9090` — raw metrics.
 
 ### Remote Access
