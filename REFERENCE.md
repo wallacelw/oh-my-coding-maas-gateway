@@ -397,6 +397,38 @@ tracks usage independently and can admit up to N× the declared ceiling
 against the real account pool. Redis (phase 1e decision) would be
 required to scale workers safely.
 
+### Redis
+
+Not deployed — deliberate (1e review). LiteLLM's rule: "Use Redis when
+you run more than one worker process, either through `--num_workers` or
+multiple replicas." This stack runs a single instance with one worker,
+so nothing degrades without it: rate limits, budgets, cooldowns, and
+scheduled jobs all execute correctly in the single process, and
+spend-log cleanup coordinates through the `LiteLLM_ScheduledJobRun`
+Postgres table (the documented Redis-free exception).
+`LITELLM_DISABLE_NO_REDIS_WARNING: true` (compose) hides the Admin UI
+banner — docs-sanctioned for deliberate single-worker deployments.
+
+Response caching is not enabled: exact-match caches key on the whole
+request hash (any conversation change is a miss — useless for coding
+agents), and semantic caching is documented to replay stale responses on
+agentic traffic (tool-call loops). The savings layer that fires for
+coding agents is provider-side prompt caching (stable prefix →
+`cache_read` at ~10% of input price), already active and priced
+correctly.
+
+**Add Redis when any of these fires** (each maps to a documented
+failure without it):
+
+1. `NUM_WORKERS > 1` or a second replica — rate limits/budgets/cooldowns
+   split per worker; scheduled jobs multi-run (the primary trigger).
+2. Semantic caching adopted (Redis outright — and even then agentic keys
+   must be excluded).
+3. Shared exact-match response caching across workers.
+4. ~1K RPS or 10+ instances → the Redis transaction buffer for spend
+   writes.
+5. Multi-pod background-job election without `LITELLM_JOB_ROLE`.
+
 ### model_info
 
 The Anthropic-format (`claude-*`) passthrough deployments carry manual

@@ -1,6 +1,6 @@
 # Stage 1e — Redis: add-or-not (dossier)
 
-Status: **FOR REVIEW** — gate 1e
+Status: **IMPLEMENTED — gate approved** (decisions 2026-12-12)
 Built: 2026-12-12 · branch `opencode-v2` @ `9952464` (VERSION 2.1.2)
 
 ## Evidence base
@@ -112,3 +112,15 @@ regressed).
 2. **1e-2**: add the REFERENCE note (trigger conditions)?
 3. **1e-4**: confirm no response caching (provider prompt caching
    already carries the savings)?
+
+## 3. Gate decisions & implementation record (2026-12-12)
+
+**Decisions (user):** approved all — no Redis, REFERENCE note added, no
+response caching.
+
+**Implemented:** REFERENCE.md gained a "Redis" section (the single-worker
+rationale, the response-caching analysis, and the five trigger
+conditions). No code or config changes.
+
+**Validation:** `./scripts/05_validate.sh --skip-codex` → 168 passed,
+0 failed, 1 warning out of 169 (docs-only change; nothing regressed).
