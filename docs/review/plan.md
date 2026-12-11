@@ -67,7 +67,7 @@ bottom records every decision as phases pass.
 | Phase | Dossier | Scope | Starting points / fold-ins |
 |---|---|---|---|
 | 4a | `stage-4/4a-helpers.md` | Helpers line-by-line: common, keys, mcp, models, versions, prereqs, skills, grafana_shots | Fold-in: single versions manifest (fold SLIM_VERSION / OPENCODE_MIN_VERSION / bundle pins into one consumed-everywhere source). |
-| 4b | `stage-4/4b-numbered-scripts.md` | Numbered scripts: 01–07, 03a–03d | Fold-ins: kill `grep -A 20` distance checks (05:525,546 — emit a machine-readable manifest or parse the YAML); migration-jq unit test (03a:244-276); 02 `stat -c` vs shared `file_perms` helper. |
+| 4b | `stage-4/4b-numbered-scripts.md` | Numbered scripts: 01–07, 03a–03d | Fold-ins: kill `grep -A 20` distance checks (05:525,546 — emit a machine-readable manifest or parse the YAML); migration-jq unit test (03a:244-276); 02 `stat -c` vs shared `file_perms` helper; **validator skip semantics** (user-raised 2026-12-12: absent components currently FAIL unless `--skip-*` is passed — consider auto-detect → warn+skip; also review the check-count bookkeeping drift across phases) |
 | 4c | `stage-4/4c-orchestration.md` | bootstrap, update, uninstall, install-skill | Fold-ins: `update.sh --no-commit` (separate binary updates from repo mutation); installed-skill dead links (install-skill.sh side). |
 | 4d | `stage-4/4d-usage-cases.md` | Usage-case matrix: fresh install (sandboxed), idempotent re-run, per-component update, `git pull` + update (the real merge scenario from main's 1.36.4), full uninstall, per-tool uninstall, dry-run, interactive vs non-interactive, `--skip` flags | Fold-in: `update.sh --selftest` harness so update paths get exercised without waiting for upstream releases. |
 
@@ -101,4 +101,5 @@ the complete gate log reviewed, then the merge gate: merge `opencode-v2` →
 | 1c | ✓ `stage-1/1c-ui-info.md` | ✓ 2026-12-12 (logo_url all 4; accept prefix text; document password gate) | ✓ 9a1c871 | ✓ 168/0/1 + visual verify 4× Huawei logo | ✓ approved 2026-12-12 |
 | 1d | ✓ `stage-1/1d-postgres.md` | ✓ 2026-12-12 (30d retention; slim+error-log package; pin 16.16-alpine3.25; reclaim + dump deleted) | ✓ 9952464 | ✓ DB 2628→485 MB; new rows 2.6 KB no model_map; 168/0/1 | ✓ approved 2026-12-12 |
 | 1e | ✓ `stage-1/1e-redis.md` | ✓ 2026-12-12 (no Redis; note added; no response caching) | ✓ 6193d4b | ✓ 168/0/1 (docs-only) | ✓ approved 2026-12-12 |
-| 1f | ✓ `stage-1/1f-features.md` | ✓ 2026-12-12 (alerting skipped; hardening bundle; 3 skips confirmed) | ✓ | ✓ 169/0/1 out of 170; JSON logs live | pending evidence review |
+| 1f | ✓ `stage-1/1f-features.md` | ✓ 2026-12-12 (alerting skipped; hardening bundle; 3 skips confirmed) | ✓ 66c3171 | ✓ 169/0/1 out of 170; JSON logs live | ✓ approved 2026-12-12 |
+| 1g | ✓ `stage-1/1g-version.md` | pending review | — | — | — |
