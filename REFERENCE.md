@@ -284,13 +284,11 @@ litellm_settings:
     favicon_url: "https://upload.wikimedia.org/wikipedia/en/thumb/0/04/Huawei_Standard_logo.svg/3840px-Huawei_Standard_logo.svg.png"
 
 router_settings:
-  routing_strategy: usage-based-routing-v2 # --routing-strategy= override
-  num_retries: 6                           # 7 attempts against the single deployment per model_name
-  cooldown_time: 60                        # benched deployment returns with in-flight drained and the upstream minute rolled
-  allowed_fails: 1                         # non-429 failures before cooldown (60s window)
-  enable_pre_call_checks: true             # pre-call context-window filtering
-  allowed_fails_policy:
-    RateLimitErrorAllowedFails: 3          # tolerate a few upstream 429s (4 QPS burst cap) before benching the only deployment
+  routing_strategy: simple-shuffle          # upstream is the rate-limit enforcer (--routing-strategy= override)
+  num_retries: 2                           # 3 attempts max — more retries only amplify upstream 429 storms
+  cooldown_time: 5                         # bounds any cooldown blast radius (inert for 429s: lone-deployment protection)
+  allowed_fails: 1                         # non-429 failures before cooldown (5s window)
+  enable_pre_call_checks: true             # pre-call context-window filtering (NOT a tpm/rpm control)
 
 general_settings:
   database_connection_pool_limit: 10
@@ -344,12 +342,9 @@ Responses API → Chat Completions. This lets Codex CLI use `/v1/responses`
 
 One MaaS API key → one deployment per model per format. LiteLLM routes by
 `model_name`, so each name (`glm-5.3`, `claude-glm-5.3`, …) has exactly one
-deployment — there is no cross-deployment spreading. What
-`usage-based-routing-v2` still provides is per-minute TPM/RPM accounting:
-a request is skipped when its input tokens alone would exceed the
-deployment's remaining per-minute `tpm`, and its `rpm` budget is enforced
-the same way. That is the honest early-rejection path at the upstream
-ceiling: Huawei enforces **one RPM/TPM pool per model per account** —
+deployment — there is no cross-deployment spreading, and the strategy is
+`simple-shuffle` (LiteLLM's default): **the upstream is the rate-limit
+enforcer**. Huawei enforces **one RPM/TPM pool per model per account** —
 shared across all keys, sub-accounts, and endpoints (verified empirically;
 see `docs/review/stage-1/1a-deployments.md`) — plus a 4 QPS burst cap and
 stability protection (`ModelArts.81111`) that engages on 429 storms.
@@ -357,16 +352,28 @@ stability protection (`ModelArts.81111`) that engages on 429 storms.
 Total deployments: 2 models × 2 formats = 4.
 
 Each deployment declares the full account pool (`rpm: 100`,
-`tpm: 2000000`). A model's two deployments (OpenAI + Anthropic formats)
-share the same upstream pool: simultaneous max use of both formats can
-exceed it and draws tolerated upstream 429s — unusual in practice, since
-tools use one format at a time. A deployment that returns upstream 429s is
-benched only after `RateLimitErrorAllowedFails` (3) within the cooldown
-window — tolerating a few absorbs the 4 QPS burst cap without benching the
-only deployment for 60 s. Two distinct paths can return HTTP 429 to the
-client: when the deployment is *skipped* by the TPM/RPM check, v2 raises
-"No deployments available" with a hardcoded `retry-after: 60`; when it is
-*benched*, the cooldown path raises with `retry-after` = `cooldown_time`.
+`tpm: 2000000`) as metadata — the Admin UI displays it, and it would
+matter under TPM-aware strategies or
+`optional_pre_call_checks: [enforce_model_rate_limits]`. A model's two
+deployments (OpenAI + Anthropic formats) share the same upstream pool:
+simultaneous max use of both formats can exceed it and draws tolerated
+upstream 429s — unusual in practice, since tools use one format at a time.
+
+Failure behavior (deliberate, per the 1b review): requests that exceed the
+upstream caps surface as 429s to the client after `num_retries: 2` — the
+router does not shed load locally, and the lone deployment is never
+benched for 429s (LiteLLM's lone-deployment protection; no rate-limit
+`allowed_fails_policy` is set — any value would bypass the protection and
+turn bursts into cooldown outages, empirically shown in the 1b dossier).
+`cooldown_time: 5` bounds any non-429 cooldown to 5 s.
+`enable_pre_call_checks` filters context-window overflows only — it is
+not a tpm/rpm control.
+
+**Worker caveat**: keep `NUM_WORKERS` unset (1 worker, the image default).
+Router state is per worker process; with N workers and no Redis, each
+tracks usage independently and can admit up to N× the declared ceiling
+against the real account pool. Redis (phase 1e decision) would be
+required to scale workers safely.
 
 ### model_info
 
@@ -407,12 +414,11 @@ OpenAI-format deployments use the native `huawei_maas/` cost map and emit no
 | `prometheus_initialize_budget_metrics` | true | Emit budget metrics for all keys |
 | `require_auth_for_metrics_endpoint` | false | Allow unauthenticated `/metrics` |
 | `ui_theme_config` | Huawei logo URLs | Brand the Admin UI (logo + favicon) |
-| `router_settings.routing_strategy` | `usage-based-routing-v2` | Routing strategy (override with `--routing-strategy=`) |
-| `router_settings.num_retries` | 6 | Router-level retries with cross-deployment failover (7 total attempts: survive re-picks of a hot key and still rotate) |
-| `router_settings.cooldown_time` | 60 | Seconds to cool down a benched deployment; also the client-facing `retry-after` when the whole pool is benched |
+| `router_settings.routing_strategy` | `simple-shuffle` | Routing strategy — the upstream is the rate-limit enforcer (override with `--routing-strategy=`) |
+| `router_settings.num_retries` | 2 | Router-level retries (3 attempts max) — with one deployment per model_name, more retries only amplify upstream 429 storms |
+| `router_settings.cooldown_time` | 5 | Seconds to cool down a benched deployment; inert for 429s (lone-deployment protection — no rate-limit policy set) |
 | `router_settings.allowed_fails` | 1 | Non-429 failures before cooldown (window = `cooldown_time`) |
-| `router_settings.enable_pre_call_checks` | `true` | Pre-call context-window filtering. Oversized prompts fail fast with a context-window error instead of going upstream |
-| `router_settings.allowed_fails_policy` | `{RateLimitErrorAllowedFails: 3}` | Upstream 429s tolerated (window = `cooldown_time`) before a deployment is benched — tolerating a few avoids empty-pool cascades under parallel bursts; other error types use `allowed_fails` (1) |
+| `router_settings.enable_pre_call_checks` | `true` | Pre-call context-window filtering. Oversized prompts fail fast with a context-window error instead of going upstream. NOT a tpm/rpm control |
 | `general_settings.database_connection_pool_limit` | 10 | Max PostgreSQL connection pool size |
 | `general_settings.database_connection_timeout` | 60 | DB connection acquisition timeout (seconds) |
 | `general_settings.allow_client_side_credentials` | true | Allow client-side credential pass-through |
@@ -557,14 +563,12 @@ glm-5.3, gamma = deepseek-v4.1-flash-1017 (all `high`).
 > The plugin's fallback was sticky: once a session switched models it never
 > returned to its primary, and it often landed on an equally rate-limited
 > model. With fallback disabled, agents always run on their primary model.
-> The proxy enforces the pooled per-model limit at routing time
-> (`usage-based-routing-v2` skips deployments whose remaining per-minute
-> TPM cannot fit the request): over-pool traffic gets a clean HTTP 429
-> with a `retry-after` header instead of upstream cooldown cascades, and
-> opencode re-attempts with growing backoff. The same "No deployments
-> available for selected model." error can appear without the "Try
-> again" suffix (legacy RPM filter path) — it is transient and distinct
-> from the old cooldown-storm bug.
+> The upstream enforces the per-account-per-model pool (verified
+> empirically — see `docs/review/stage-1/1a-deployments.md`): over-pool
+> traffic gets a clean HTTP 429 after the router's 2 retries, and the lone
+> deployment is never benched for 429s (LiteLLM's lone-deployment
+> protection), so opencode re-attempts with growing backoff against a
+> serving deployment rather than a cooldown outage.
 
 > **Note:** The observer agent is single-model by design: a blind glm
 > fallback would hallucinate confident-looking "observations", so observer

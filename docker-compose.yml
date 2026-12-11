@@ -25,8 +25,8 @@ services:
     # NOTE: env_file injects ALL .env vars into this container.
     # Only add vars needed by LiteLLM to .env — unrelated secrets will leak.
     # Acceptable because: (1) vars are container-local and not exposed to host,
-    # (2) HUAWEI_MAAS_API_KEY_* count is dynamic so can't enumerate in environment:,
-    # (3) .env should contain only vars needed by this stack.
+    # (2) .env contains only vars needed by this stack (single MaaS key since
+    # the 1a review), (3) wholesale injection stays simpler than enumerating.
     # Do NOT add unrelated secrets to .env — they will leak into the container.
     env_file:
       - .env

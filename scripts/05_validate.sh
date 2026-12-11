@@ -394,13 +394,8 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
 
     # M3: Router settings in config
     if grep -q 'routing_strategy:' "$CONFIG_FILE" 2>/dev/null; then
-      pass "Router: routing_strategy configured"
-      if grep -q 'routing_strategy: usage-based-routing-v2' "$CONFIG_FILE" 2>/dev/null; then
-        pass "Router: routing-level TPM/RPM enforcement active (usage-based-routing-v2)"
-      else
-        warn "Router: routing-level TPM/RPM enforcement only active under usage-based-routing-v2"
-        log_dim "  Fix: ./scripts/02_litellm.sh (regenerate config with the default strategy)"
-      fi
+      STRAT=$(grep -oE 'routing_strategy: [a-z0-9-]+' "$CONFIG_FILE" 2>/dev/null | head -1 | sed 's/routing_strategy: //')
+      pass "Router: routing_strategy configured ($STRAT)"
     else
       warn "Router: routing_strategy not set in config"
     fi
@@ -409,11 +404,15 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
     else
       warn "Router: enable_pre_call_checks missing — oversized prompts go upstream instead of failing fast"
     fi
+    # Rate-limit allowed_fails_policy must be ABSENT: with one deployment per
+    # model_name, any RateLimitErrorAllowedFails value bypasses LiteLLM's
+    # lone-deployment protection and converts upstream 429 bursts into
+    # cooldown outages of the only deployment (1b review, empirically shown).
     if grep -q 'RateLimitErrorAllowedFails' "$CONFIG_FILE" 2>/dev/null; then
-      pass "Router: 429-specific allowed_fails_policy configured"
-    else
-      fail "Router: allowed_fails_policy missing — upstream 429s trigger cooldown after allowed_fails"
+      fail "Router: rate-limit allowed_fails_policy present — bypasses the lone-deployment protection (429s would bench the only deployment)"
       log_dim "  Fix: ./scripts/02_litellm.sh (regenerate config)"
+    else
+      pass "Router: no rate-limit allowed_fails_policy (lone-deployment protection active)"
     fi
     if grep -q 'callbacks:' "$CONFIG_FILE" 2>/dev/null && grep -q 'prometheus' "$CONFIG_FILE" 2>/dev/null; then
       pass "LiteLLM: prometheus callback configured"

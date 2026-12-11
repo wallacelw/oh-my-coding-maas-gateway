@@ -1,6 +1,6 @@
 # Stage 1b — Load balancing & router resilience (dossier)
 
-Status: **FOR REVIEW** — gate 1b
+Status: **IMPLEMENTED — awaiting evidence gate** (decisions 2026-12-12)
 Built: 2026-12-12 · branch `opencode-v2` @ `9187003` (VERSION 2.1.2)
 
 ## Evidence base
@@ -200,3 +200,53 @@ primary failure fails over to the fallback model (verify via response
 3. **1b-5**: add same-format fallbacks (with the silent-substitution
    trade-off) or keep no fallbacks?
 4. **1b-6/7**: apply the two documentation/comment fixes?
+
+## 7. Gate decisions & implementation record (2026-12-12)
+
+**Decisions (user, per-item):**
+
+- **1b-1**: **switch to `simple-shuffle`** (over the keep recommendation)
+  — the upstream becomes the rate-limit enforcer; no local TPM shedding.
+  Deliberate: fail fast, keep the machinery minimal.
+- **1b-2/3/4**: parameter package applied — `RateLimitErrorAllowedFails`
+  removed (restores the lone-deployment protection), `cooldown_time: 5`,
+  router `num_retries: 2`.
+- **1b-5**: **no fallbacks** — a saturated primary surfaces 429s honestly;
+  can be added later without touching anything else.
+- **1b-6/7**: both documentation fixes applied.
+
+**Implemented:**
+
+- `02_litellm.sh`: `ROUTING_STRATEGY` default → `simple-shuffle`
+  (`--routing-strategy=` override retained); router_settings emission —
+  `num_retries: 2`, `cooldown_time: 5`, `allowed_fails_policy` block
+  removed, comments state the semantics (upstream enforces; lone-deployment
+  protection; pre-call checks are not a tpm/rpm control).
+- `05_validate.sh`: router checks rewritten — the strategy check echoes the
+  configured value; the rate-limit-policy check **inverted** (its presence
+  now FAILS: any `RateLimitErrorAllowedFails` bypasses the lone-deployment
+  protection).
+- `REFERENCE.md`: Load Balancing section rewritten for simple-shuffle
+  (upstream-enforcer semantics, declared-pool metadata, failure behavior)
+  + the worker caveat (keep `NUM_WORKERS` unset; N workers without Redis =
+  N× TPM overshoot); settings-table rows; config example; opencode
+  fallback-note prose.
+- `docker-compose.yml`: obsolete multi-key env rationale comment fixed.
+- Live box: config regenerated, LiteLLM restarted, healthy (~20 s).
+
+**Validation evidence (2026-12-12):**
+
+- Burst experiment re-run (same 8-concurrent deepseek test as §3):
+  **8 × 200, zero client-visible errors, no bench, no outage** (worst
+  latency 3.67 s) — versus the pre-fix behavior of 4 × 429 + a 60 s
+  benched outage. Mechanism confirmed: without the policy, a 429'd first
+  attempt retries into the next QPS window and succeeds; previously the
+  bench fired mid-retry-chain and killed the remaining attempts.
+- `./scripts/05_validate.sh --skip-codex` → **168 passed, 0 failed,
+  1 warning out of 169** (two consecutive clean runs; the warning is the
+  known rea BYO-engines note; one transient failure appeared in the run
+  executed immediately after the restart + burst test — settling, clean
+  on every subsequent run).
+- Router checks: "routing_strategy configured (simple-shuffle)",
+  "no rate-limit allowed_fails_policy (lone-deployment protection
+  active)", "pricing drift: catalog matches" — all passing.

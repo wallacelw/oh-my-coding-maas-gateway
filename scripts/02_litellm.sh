@@ -28,7 +28,7 @@ source "$SCRIPT_DIR/helpers/models.sh"
 source "$SCRIPT_DIR/helpers/versions.sh"
 
 # ── Parse args ──
-ROUTING_STRATEGY="usage-based-routing-v2"
+ROUTING_STRATEGY="simple-shuffle"
 DRY_RUN=false
 for arg in "$@"; do
   case "$arg" in
@@ -328,12 +328,10 @@ trap 'rm -f "$CONFIG_OUT"' EXIT
   echo ""
   echo "router_settings:"
   echo "  routing_strategy: $ROUTING_STRATEGY"
-  echo "  num_retries: 6 # 7 attempts against the single deployment per model_name (values reviewed in the 1b router dossier)"
-  echo "  cooldown_time: 60 # benched deployment returns with in-flight drained and the upstream minute rolled"
-  echo "  allowed_fails: 1 # non-429 failures before cooldown (60s window)"
-  echo "  enable_pre_call_checks: true # pre-call context-window filtering"
-  echo "  allowed_fails_policy:"
-  echo "    RateLimitErrorAllowedFails: 3 # tolerate a few upstream 429s (4 QPS burst cap) before benching the only deployment"
+  echo "  num_retries: 2 # 3 attempts max — with one deployment per model_name, more retries only amplify upstream 429 storms"
+  echo "  cooldown_time: 5 # LiteLLM default; bounds any cooldown blast radius (inert for 429s: no policy → lone-deployment protection)"
+  echo "  allowed_fails: 1 # non-429 failures before cooldown (5s window)"
+  echo "  enable_pre_call_checks: true # pre-call context-window filtering (NOT a tpm/rpm control)"
   echo ""
    echo "general_settings:"
    echo "  database_connection_pool_limit: 10"
