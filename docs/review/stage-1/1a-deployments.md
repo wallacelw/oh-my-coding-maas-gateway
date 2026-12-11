@@ -1,6 +1,6 @@
 # Stage 1a — Deployments & values (dossier)
 
-Status: **FOR REVIEW** — gate 1a
+Status: **IMPLEMENTED — awaiting evidence gate** (decisions 2026-12-12)
 Built: 2026-12-11 · branch `opencode-v2` @ `5cb026b` (VERSION 2.1.2)
 
 ## Evidence base
@@ -303,3 +303,60 @@ codes at VALIDATE step.
 3. **1a-6/7/8**: apply the three small fixes as proposed?
 4. **1a-9**: pricing-drift detector — implement now in 1a (recommended) or
    defer to 4b?
+
+## 6. Gate decisions & implementation record (2026-12-12)
+
+**Decisions (user, per-item):**
+
+- **1a-1**: Simplify to **one API key total** → 2 deployments per model
+  (one per format), each declaring the **full account pool** (100 RPM /
+  2M TPM), with documentation explaining the shared-pool semantics.
+  Rationale: simultaneous max use of both formats is unusual — a
+  deliberate, documented 2× worst-case over-declaration.
+- **1a-5**: Simplify to 1 key — multi-key machinery removed entirely.
+- **1a-6/7/8**: all three small fixes applied.
+- **1a-9**: drift detector implemented now (in 1a).
+- Router retry/cooldown parameter re-tuning deferred to **1b** (user
+  confirmed); strategy stays `usage-based-routing-v2` — its per-minute
+  TPM accounting is what enforces the honest ceiling.
+
+**Implemented:**
+
+- `models.sh`: account-scoped limits comment (empirically verified);
+  `max_tokens` field → max-output semantics (128000/384000);
+  `ASSISTANT_PREFILL_MODELS` array + catalog validation.
+- `02_litellm.sh`: single-key emission (`os.environ/HUAWEI_MAAS_API_KEY`);
+  KEY_COUNT machinery removed; capacity log states the account-scoped pool
+  and the shared-deployment semantics; `supports_assistant_prefill` emit;
+  bridge-flag comment fixed (Responses-API bridge, inert until Codex);
+  single-key pre-flight; stale multi-key router comments updated (values
+  untouched — 1b decides them).
+- `03d_pi.sh`: `contextWindow` sourced from `max_input`.
+- `01_env.sh`: multi-key prompt/collection/write machinery removed; legacy
+  vars dropped from `.env` on rewrite.
+- `05_validate.sh`: count math for the 4-deployment topology; legacy-var
+  check; **pricing-drift detector** (models.sh vs the running container's
+  `huawei_maas` cost map — costs, limits, off-peak block; warned-skip when
+  the container is down).
+- `.env.template`, REFERENCE.md, INSTALLATION.md, SKILL.md: single-key
+  reality, shared-pool documentation, key-rotation procedure (replaces the
+  add-key procedure), `max_tokens` semantics, model_info table.
+- Live box: `.env` cleaned (legacy `_0/_1/_2` + `COUNT` removed; backup at
+  `/tmp/opencode/env.backup.pre-1a`), config regenerated (113 lines, was
+  173), litellm recreated and healthy (~15 s).
+
+**Validation evidence (2026-12-12):**
+
+- `./scripts/05_validate.sh --skip-codex` → **169 passed, 0 failed,
+  1 warning out of 170** (the warning is the known rea BYO-engines note).
+  New checks passing: "No legacy multi-key vars in .env", "Deployment
+  count: 4 (2 models × 2 formats)", "Native huawei_maas upstreams: 2",
+  "Pricing drift: catalog matches the container cost map (2 models)".
+- Drift detector negative test: injected fake drift (glm input 1.4e-6 →
+  1.5e-6) → the check FAILS naming the exact field and both values;
+  reverted → passes.
+- Live `/v1/model/info`: 4 deployments; `max_tokens` = max output on all
+  four (format-consistent); `supports_assistant_prefill: true` on both
+  deepseek deployments; single key on every deployment.
+- Pi: `03d_pi.sh` re-run → `~/.pi/agent/models.json` **byte-identical**
+  (contextWindow 1M preserved via `max_input`).

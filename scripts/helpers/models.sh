@@ -26,16 +26,25 @@
 # Format: model_name:tpm:rpm:max_tokens:max_input:max_output:input_cost:output_cost:cache_read_cost:cache_creation_cost
 # cache_read_cost: cost per token for cache hit (0 if no cache support)
 # cache_creation_cost: cost per token for cache write (0 if no cache support)
+# max_tokens: max OUTPUT tokens (LiteLLM cost-map semantics; matches the
+# native huawei_maas rows). max_input is the context window.
 # Limits per official MaaS model list (support.huaweicloud.com/model-list-maas):
-# RPM 100, TPM 2,000,000 per key per model.
+# RPM 100, TPM 2,000,000 — per ACCOUNT per model, NOT per key: all keys,
+# sub-accounts, and endpoints share one pool per model (verified empirically
+# 2026-12-11 — docs/review/stage-1/1a-deployments.md §2b). A 4 QPS burst cap
+# and stability protection (ModelArts.81111) apply on top. Each deployment
+# declares the full account pool; a model's 2 deployments (OpenAI + Anthropic
+# formats) share it — simultaneous max use of both formats can exceed the
+# pool and draws tolerated 429s (unusual in practice).
 # Costs per Huawei MaaS price sheet (support.huaweicloud.com/intl/en-us/
 # price-maas/price-maas-0002.html) — must match LiteLLM's huawei_maas/*
 # cost-map rows (verified: glm-5.3 1.4e-6/4.4e-6/2.6e-7,
-# deepseek-v4.1-flash-1017 3e-7/1.2e-6/6e-9).
+# deepseek-v4.1-flash-1017 3e-7/1.2e-6/6e-9). Enforced by 05's pricing-drift
+# check against the running container's cost map.
 
 MODELS=(
-  "glm-5.3:2000000:100:1000000:1000000:128000:0.0000014:0.0000044:0.00000026:0"
-  "deepseek-v4.1-flash-1017:2000000:100:1000000:1000000:384000:0.0000003:0.0000012:0.000000006:0"
+  "glm-5.3:2000000:100:128000:1000000:128000:0.0000014:0.0000044:0.00000026:0"
+  "deepseek-v4.1-flash-1017:2000000:100:384000:1000000:384000:0.0000003:0.0000012:0.000000006:0"
 )
 
 MODEL_COUNT=${#MODELS[@]}
@@ -63,6 +72,13 @@ REASONING_MODELS=(
 
 # Models that accept image input (multimodal)
 VISION_MODELS=(
+  "deepseek-v4.1-flash-1017"
+)
+
+# Models whose upstream supports assistant prefill (continuing from a
+# partial assistant message). Mirrors the native huawei_maas cost-map rows,
+# which carry supports_assistant_prefill only for deepseek-v4.1-flash-1017.
+ASSISTANT_PREFILL_MODELS=(
   "deepseek-v4.1-flash-1017"
 )
 
@@ -111,6 +127,14 @@ validate_catalog() {
   for name in "${VISION_MODELS[@]}"; do
     if ! printf '%s\n' "${model_names[@]}" | grep -qxF "$name"; then
       echo "validate_catalog: VISION_MODELS model '$name' not in MODELS" >&2
+      errors=$((errors + 1))
+    fi
+  done
+
+  # Verify ASSISTANT_PREFILL_MODELS names ⊆ MODELS names
+  for name in "${ASSISTANT_PREFILL_MODELS[@]}"; do
+    if ! printf '%s\n' "${model_names[@]}" | grep -qxF "$name"; then
+      echo "validate_catalog: ASSISTANT_PREFILL_MODELS model '$name' not in MODELS" >&2
       errors=$((errors + 1))
     fi
   done

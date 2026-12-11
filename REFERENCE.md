@@ -15,10 +15,7 @@ Reference documentation for both humans and agents. For the install procedure an
 
 | Env var | Set by | Read by | Format | Rotate risk |
 |---------|--------|---------|--------|------------|
-| `HUAWEI_MAAS_API_KEY` | User (env var or prompt) | `bootstrap.sh`, `01_env.sh`, `03a_opencode.sh` | Non-empty, no placeholders | Low — update `.env` (main AND `_0..N`, or re-run `01_env.sh`) + restart LiteLLM |
-| `HUAWEI_MAAS_API_KEY_COUNT` | `01_env.sh` (from env vars or prompt) | `01_env.sh`, `02_litellm.sh` | Integer ≥ 1 | Low — update `.env` + regenerate config |
-| `HUAWEI_MAAS_API_KEY_0` | `01_env.sh` (auto, = main key) | `01_env.sh`, `02_litellm.sh` | Non-empty | Low — auto-set from main key |
-| `HUAWEI_MAAS_API_KEY_1..N` | User (env var or prompt) | `01_env.sh`, `02_litellm.sh` | Non-empty | Low — update `.env` + regenerate config |
+| `HUAWEI_MAAS_API_KEY` | User (env var or prompt) | `bootstrap.sh`, `01_env.sh`, `02_litellm.sh`, `03a_opencode.sh` | Non-empty, no placeholders | Low — update `.env` + restart LiteLLM |
 | `LITELLM_MASTER_KEY` | `01_env.sh` (auto or custom) | `03a-03d` via `helpers/keys.sh` | Must start with `sk-` | **High** — invalidates all virtual keys (`--force` to regenerate) |
 | `LITELLM_SALT_KEY` | `01_env.sh` (auto or custom) | LiteLLM container | Random string | **High** — invalidates all virtual keys (`--force` to regenerate) |
 | `DB_PASSWORD` | `01_env.sh` (auto or custom) | docker-compose, postgres | Random string | **High** — breaks DB auth if changed while the postgres volume exists (the volume keeps its first-init password; restore the old value or remove the volume — see Repair table. `--force` keeps it when the volume exists) |
@@ -41,11 +38,13 @@ Reference documentation for both humans and agents. For the install procedure an
 
 **Rules:**
 
-- User/agent must NOT set `HUAWEI_MAAS_API_KEY_0` — `01_env.sh` sets it from the
-  main key automatically.
-- User/agent must export `HUAWEI_MAAS_API_KEY_COUNT` = 1 + number of extra keys.
-- User/agent must export `HUAWEI_MAAS_API_KEY_1` through `HUAWEI_MAAS_API_KEY_N` for
-  extra keys only.
+- Single upstream key: `HUAWEI_MAAS_API_KEY` is the only MaaS key. The
+  upstream rate-limit pool is per account per model — additional keys do
+  not multiply quota (verified empirically; see
+  `docs/review/stage-1/1a-deployments.md`), so the multi-key vars
+  (`HUAWEI_MAAS_API_KEY_COUNT`, `HUAWEI_MAAS_API_KEY_0..N`) are gone.
+  Stale lines in an existing `.env` are dropped by the next `01_env.sh`
+  run and flagged by `05_validate.sh`.
 
 ### Architecture
 
@@ -64,7 +63,7 @@ Reference documentation for both humans and agents. For the install procedure an
   Pi agent: OpenAI Chat Completions API, all models from models.sh
 
   Each tool: separate virtual key (sk-...) · unlimited budget · all models
-  LiteLLM: load-balances across N MaaS API keys · PostgreSQL (internal :5432, not published)
+  LiteLLM: one deployment per model per format · PostgreSQL (internal :5432, not published)
   Models: glm-5.3 · deepseek-v4.1-flash-1017
 
   Observability: LiteLLM ──/metrics──→ Prometheus (:9090) ──→ Grafana (:3000)
@@ -141,6 +140,10 @@ Reference documentation for both humans and agents. For the install procedure an
 |------|-------------|-----|------------------------|----------|--------|
 | `glm-5.3` | 1M/128K | 100 | $1.400 / $4.400 × 10⁻⁶ | $0.260 × 10⁻⁶ | — |
 | `deepseek-v4.1-flash-1017` | 1M/384K | 100 | $0.300 / $1.200 × 10⁻⁶ | $0.006 × 10⁻⁶ | ✓ |
+
+RPM/TPM are per **account** per model (one shared pool — verified
+empirically; see `docs/review/stage-1/1a-deployments.md`), with a 4 QPS
+burst cap on top.
 
 **Pricing notes:**
 - Pricing, context limits, capability flags, and off-peak rates come from LiteLLM's native `huawei_maas/` cost map for the OpenAI-format deployments. The Anthropic `claude-*` passthrough deployments carry the same values in a manual `model_info` block.
@@ -238,8 +241,8 @@ model_list:
     litellm_params:
       model: huawei_maas/glm-5.3           # native openai_like provider prefix
       api_base: os.environ/HUAWEI_MAAS_API_BASE
-      api_key: os.environ/HUAWEI_MAAS_API_KEY_0
-      use_chat_completions_api: true       # bridge Responses → Chat Completions
+      api_key: os.environ/HUAWEI_MAAS_API_KEY
+      use_chat_completions_api: true       # bridge Responses → Chat Completions (for Codex CLI)
       tpm: 2000000
       rpm: 100
     # No model_info: the native huawei_maas/<model> cost-map entry supplies
@@ -250,11 +253,11 @@ model_list:
     litellm_params:
       model: anthropic/glm-5.3             # custom provider prefix
       api_base: os.environ/HUAWEI_MAAS_ANTHROPIC_API_BASE
-      api_key: os.environ/HUAWEI_MAAS_API_KEY_0
+      api_key: os.environ/HUAWEI_MAAS_API_KEY
       tpm: 2000000
       rpm: 100
     model_info:                            # manual — LiteLLM has no anthropic/<model> cost map
-      max_tokens: 1000000
+      max_tokens: 128000                   # max output (LiteLLM cost-map semantics)
       max_input_tokens: 1000000
       max_output_tokens: 128000
       input_cost_per_token: 0.0000014
@@ -282,12 +285,12 @@ litellm_settings:
 
 router_settings:
   routing_strategy: usage-based-routing-v2 # --routing-strategy= override
-  num_retries: 6                           # 7 attempts: survive re-picks of a hot key and still rotate
-  cooldown_time: 60                        # benched key returns with in-flight drained and the upstream minute rolled
+  num_retries: 6                           # 7 attempts against the single deployment per model_name
+  cooldown_time: 60                        # benched deployment returns with in-flight drained and the upstream minute rolled
   allowed_fails: 1                         # non-429 failures before cooldown (60s window)
   enable_pre_call_checks: true             # pre-call context-window filtering
   allowed_fails_policy:
-    RateLimitErrorAllowedFails: 3          # tolerate a few upstream 429s before benching; avoids empty-pool cascades
+    RateLimitErrorAllowedFails: 3          # tolerate a few upstream 429s (4 QPS burst cap) before benching the only deployment
 
 general_settings:
   database_connection_pool_limit: 10
@@ -305,8 +308,8 @@ Two provider types, each pointing to a different Huawei MaaS endpoint:
 - **OpenAI format** — routes to LiteLLM's native `huawei_maas/` provider (the
   `openai_like` registry). Its built-in cost map supplies pricing, context
   limits, capability flags, and off-peak rates, so these deployments carry no
-  `model_info`. The upstream endpoint is `HUAWEI_MAAS_API_BASE`; requests
-  rotate across `HUAWEI_MAAS_API_KEY_0..N`.
+  `model_info`. The upstream endpoint is `HUAWEI_MAAS_API_BASE`, authenticated
+  with `HUAWEI_MAAS_API_KEY`.
 - **Anthropic format** — routes to the custom `anthropic/` provider, which
   LiteLLM does not know, so each deployment carries manual `model_info`
   (pricing, limits, capability flags, off-peak).
@@ -318,8 +321,8 @@ Two provider types, each pointing to a different Huawei MaaS endpoint:
 
 ### Dual-Format Deployments
 
-Each model has 2N deployments (N keys × 2 formats — OpenAI and Anthropic)
-so all four tools can use the same underlying MaaS models:
+Each model has 2 deployments (one per format — OpenAI and Anthropic) so all
+four tools can use the same underlying MaaS models:
 
 | Type | `model_name` | Provider model | Example |
 |------|------------|----------------|---------|
@@ -339,33 +342,31 @@ Responses API → Chat Completions. This lets Codex CLI use `/v1/responses`
 
 ### Load Balancing
 
-N MaaS API keys → N deployments per model per format. LiteLLM uses
-`usage-based-routing-v2` (per-minute TPM-aware selection: each request
-goes to the deployment with the lowest TPM usage in the current minute,
-random tie-break among the least-used, and a deployment is skipped when
-the request's input tokens alone would exceed its per-minute `tpm`).
-This rotates across keys even for sequential (non-concurrent) traffic,
-so pooled throughput scales with key count.
+One MaaS API key → one deployment per model per format. LiteLLM routes by
+`model_name`, so each name (`glm-5.3`, `claude-glm-5.3`, …) has exactly one
+deployment — there is no cross-deployment spreading. What
+`usage-based-routing-v2` still provides is per-minute TPM/RPM accounting:
+a request is skipped when its input tokens alone would exceed the
+deployment's remaining per-minute `tpm`, and its `rpm` budget is enforced
+the same way. That is the honest early-rejection path at the upstream
+ceiling: Huawei enforces **one RPM/TPM pool per model per account** —
+shared across all keys, sub-accounts, and endpoints (verified empirically;
+see `docs/review/stage-1/1a-deployments.md`) — plus a 4 QPS burst cap and
+stability protection (`ModelArts.81111`) that engages on 429 storms.
 
-Total deployments: 2 models × N keys × 2 formats = 4N.
+Total deployments: 2 models × 2 formats = 4.
 
-Per-deployment `tpm`/`rpm` are enforced at routing time by
-`usage-based-routing-v2` itself: a deployment is skipped when its
-remaining per-minute TPM cannot fit the request's input tokens or its
-RPM is exhausted. A deployment that returns upstream 429s is benched
-only after `RateLimitErrorAllowedFails` (3) of them within the
-cooldown window — tolerating a few keeps a parallel burst from
-benching the whole pool in a chain reaction. Pooled capacity —
-per-key limits × key count — is respected by selection for sequential
-traffic; concurrent in-flight requests are invisible to the
-success-only counters and can overshoot a key's per-minute TPM, which
-draws tolerated upstream 429s and retry rotation. Two distinct
-paths can still return HTTP 429 to the client: when every deployment
-is *skipped* by the TPM/RPM check, v2 raises "No deployments
-available" with a hardcoded `retry-after: 60`; when every deployment
-is *benched*, the cooldown path raises with `retry-after` =
-`cooldown_time`. While any key is healthy, cooldowns are internal and
-add no client-visible delay.
+Each deployment declares the full account pool (`rpm: 100`,
+`tpm: 2000000`). A model's two deployments (OpenAI + Anthropic formats)
+share the same upstream pool: simultaneous max use of both formats can
+exceed it and draws tolerated upstream 429s — unusual in practice, since
+tools use one format at a time. A deployment that returns upstream 429s is
+benched only after `RateLimitErrorAllowedFails` (3) within the cooldown
+window — tolerating a few absorbs the 4 QPS burst cap without benching the
+only deployment for 60 s. Two distinct paths can return HTTP 429 to the
+client: when the deployment is *skipped* by the TPM/RPM check, v2 raises
+"No deployments available" with a hardcoded `retry-after: 60`; when it is
+*benched*, the cooldown path raises with `retry-after` = `cooldown_time`.
 
 ### model_info
 
@@ -377,8 +378,8 @@ OpenAI-format deployments use the native `huawei_maas/` cost map and emit no
 
 | Field | Purpose |
 |-------|---------|
-| `max_tokens` | Total token limit |
-| `max_input_tokens` | Input token limit |
+| `max_tokens` | Max output tokens (LiteLLM cost-map semantics — mirrors the native `huawei_maas/*` rows; not the context window) |
+| `max_input_tokens` | Input token limit (the context window) |
 | `max_output_tokens` | Output token limit |
 | `input_cost_per_token` | Cost per input token (USD) |
 | `output_cost_per_token` | Cost per output token (USD) |
@@ -390,6 +391,7 @@ OpenAI-format deployments use the native `huawei_maas/` cost map and emit no
 | `supports_prompt_caching` | Whether prompt caching is supported |
 | `supports_reasoning` | Whether the model surfaces reasoning (reasoning_effort pass-through or thinking mode) |
 | `supports_vision` | Whether the model accepts image input (multimodal) |
+| `supports_assistant_prefill` | Whether the upstream supports assistant prefill — emitted only when true (mirrors the native rows; absent = false) |
 | `description` | Human-readable model description |
 | `organization` | Provider organization name |
 

@@ -127,9 +127,9 @@ custom-value prompts appear only in standalone interactive runs). On re-run,
 preserves existing secrets (idempotent). Collects the Huawei MaaS API key
 from the `HUAWEI_MAAS_API_KEY` environment variable, an existing `.env`
 value, or an interactive prompt (bootstrap collects it earlier — see the
-`bootstrap.sh` section). Collects extra keys for load balancing from
-`HUAWEI_MAAS_API_KEY_1..N` / `HUAWEI_MAAS_API_KEY_COUNT` env vars, or a
-prompt in standalone interactive runs.
+`bootstrap.sh` section). Single MaaS key: the upstream rate-limit pool is
+per account per model, so extra keys do not multiply quota; legacy
+multi-key vars in an existing `.env` are dropped on rewrite.
 Configures git hooks to block committing secrets. `--force` regenerates all
 secrets (for key rotation) — except `DB_PASSWORD`, which is kept when the
 postgres volume `litellm_postgres_data` exists (the volume keeps its
@@ -137,8 +137,8 @@ first-init password; a rotated one could never authenticate).
 
 ### `02_litellm.sh`
 
-Generates `configs/litellm/config.yaml` from `.env` and the `models.sh` catalog (emitted inline) — N deployments per model
-per format (dual OpenAI + Anthropic), 4N total. Checks ports 4000/5432/9090/
+Generates `configs/litellm/config.yaml` from `.env` and the `models.sh` catalog (emitted inline) — one deployment per model
+per format (dual OpenAI + Anthropic), 2 per model, 4 total. Checks ports 4000/5432/9090/
 3000 are free. Logs the image versions being deployed, then runs
 `docker compose up -d` (LiteLLM + PostgreSQL + Prometheus + Grafana).
 Waits up to 180s for LiteLLM to become healthy (big-version upgrades run

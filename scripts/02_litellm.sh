@@ -11,8 +11,8 @@ set -euo pipefail
 #                ports are free, and deploy the Docker Compose stack
 #                (LiteLLM + PostgreSQL + Prometheus + Grafana). Waits for
 #                LiteLLM to become healthy.
-# Inputs:        .env (HUAWEI_MAAS_API_KEY_0..N, HUAWEI_MAAS_API_KEY_COUNT,
-#                HUAWEI_MAAS_API_BASE, HUAWEI_MAAS_ANTHROPIC_API_BASE)
+# Inputs:        .env (HUAWEI_MAAS_API_KEY, HUAWEI_MAAS_API_BASE,
+#                HUAWEI_MAAS_ANTHROPIC_API_BASE)
 # Outputs:       configs/litellm/config.yaml, running Docker Compose stack
 # Standalone:    yes — ./scripts/02_litellm.sh
 # ──────────────────────────────────────────────────────────────────────────────
@@ -124,31 +124,17 @@ for base_var in HUAWEI_MAAS_API_BASE HUAWEI_MAAS_ANTHROPIC_API_BASE; do
   fi
 done
 
-# ── Determine key count ──
-KEY_COUNT="${HUAWEI_MAAS_API_KEY_COUNT:-1}"
-if ! [[ "$KEY_COUNT" =~ ^[0-9]+$ ]]; then
-  log_error "HUAWEI_MAAS_API_KEY_COUNT must be a positive integer. Got: $KEY_COUNT"
-  exit 1
-fi
-if [ "$KEY_COUNT" -lt 1 ]; then
-  log_error "HUAWEI_MAAS_API_KEY_COUNT must be >= 1. Got: $KEY_COUNT"
-  exit 1
-fi
-
-# ── Validate all keys exist ──
+# ── Validate the MaaS key ──
 if [ "$DRY_RUN" != true ]; then
-  for i in $(seq 0 $((KEY_COUNT - 1))); do
-    VAR="HUAWEI_MAAS_API_KEY_$i"
-    VAL="${!VAR:-}"
-    if [ -z "$VAL" ]; then
-      log_error "$VAR is not set in .env. Each key must be present."
-      exit 1
-    fi
-    if echo "$VAL" | grep -qi 'change-me\|replace\|xxx'; then
-      log_error "$VAR still has a placeholder value."
-      exit 1
-    fi
-  done
+  MAAS_KEY_VAL="${HUAWEI_MAAS_API_KEY:-}"
+  if [ -z "$MAAS_KEY_VAL" ]; then
+    log_error "HUAWEI_MAAS_API_KEY is not set in .env. Run scripts/01_env.sh."
+    exit 1
+  fi
+  if echo "$MAAS_KEY_VAL" | grep -qi 'change-me\|replace\|xxx'; then
+    log_error "HUAWEI_MAAS_API_KEY still has a placeholder value."
+    exit 1
+  fi
 else
   log_dim "Dry-run: skipping MaaS key presence checks"
 fi
@@ -156,7 +142,7 @@ fi
 # ── Model catalog ──
 # (Sourced from helpers/models.sh)
 MODEL_COUNT=${#MODELS[@]}
-TOTAL_DEPLOYMENTS=$((KEY_COUNT * MODEL_COUNT * 2))
+TOTAL_DEPLOYMENTS=$((MODEL_COUNT * 2))
 
 # ── Config generation target ──
 # BACKUP is set only when the generated config differs from the live one
@@ -195,6 +181,15 @@ supports_vision() {
   return 1
 }
 
+# Check if a model's upstream supports assistant prefill
+supports_assistant_prefill() {
+  local model="$1"
+  for m in "${ASSISTANT_PREFILL_MODELS[@]}"; do
+    [ "$m" = "$model" ] && return 0
+  done
+  return 1
+}
+
 # ── Validate catalog before generating config ──
 if ! validate_catalog; then
   log_error "Model catalog validation failed — fix models.sh before proceeding"
@@ -203,21 +198,21 @@ fi
 
 # ── Generate config ──
 
-# emit_deployment <model_entry> <key_idx> <name_prefix> <provider_prefix> <api_base_env> <bridge>
-# Emits one LiteLLM deployment block. bridge="true" adds use_chat_completions_api (OpenAI only).
+# emit_deployment <model_entry> <name_prefix> <provider_prefix> <api_base_env> <bridge>
+# Emits one LiteLLM deployment block. bridge="true" adds use_chat_completions_api
+# (OpenAI format only): the documented /v1/responses → /chat/completions bridge —
+# Responses-API clients (Codex CLI) get converted to /chat/completions, the only
+# upstream format huawei_maas supports. Inert for chat-completions clients.
 emit_deployment() {
-  local model_entry="$1" i="$2" name_prefix="$3" provider_prefix="$4" api_base_env="$5" bridge="$6"
+  local model_entry="$1" name_prefix="$2" provider_prefix="$3" api_base_env="$4" bridge="$5"
   local model_name tpm rpm max_tokens max_input max_output input_cost output_cost cache_read_cost cache_creation_cost OFF_PEAK op_hours op_input op_output op_cache
   IFS=':' read -r model_name tpm rpm max_tokens max_input max_output input_cost output_cost cache_read_cost cache_creation_cost <<< "$model_entry"
 
-  if [ "$KEY_COUNT" -gt 1 ]; then
-    echo "  # ── deployment $i (key _${i}) ──"
-  fi
   echo "  - model_name: ${name_prefix}${model_name}"
   echo "    litellm_params:"
   echo "      model: ${provider_prefix}${model_name}"
   echo "      api_base: os.environ/${api_base_env}"
-  echo "      api_key: os.environ/HUAWEI_MAAS_API_KEY_$i"
+  echo "      api_key: os.environ/HUAWEI_MAAS_API_KEY"
   if [ "$bridge" = "true" ]; then
     echo "      use_chat_completions_api: true"
   fi
@@ -227,7 +222,9 @@ emit_deployment() {
   # LiteLLM does not know "anthropic/<model>" so pricing, limits, and
   # capability flags must be declared. The OpenAI-format deployments use
   # the native huawei_maas/<model> provider, whose cost-map entry supplies
-  # everything (including off-peak pricing) — no model_info is emitted.
+  # pricing, limits, capabilities, and off-peak pricing — no model_info is
+  # emitted for them (use_chat_completions_api above is unrelated: it is
+  # the Responses-API bridge, not a model_info substitute).
   if [ "$provider_prefix" = "anthropic/" ]; then
     echo "    model_info:"
     echo "      max_tokens: $max_tokens"
@@ -271,6 +268,11 @@ emit_deployment() {
     else
       echo "      supports_vision: false"
     fi
+    # Assistant prefill: emitted only when supported (mirrors the native
+    # huawei_maas cost-map rows; absent = false)
+    if supports_assistant_prefill "$model_name"; then
+      echo "      supports_assistant_prefill: true"
+    fi
     echo "      description: \"$model_name on Huawei Cloud MaaS\""
     echo "      organization: Huawei Cloud"
   fi
@@ -287,14 +289,14 @@ trap 'rm -f "$CONFIG_OUT"' EXIT
 {
   echo "model_list:"
   echo ""
-  echo "  # ───────── Huawei MaaS OpenAI Models (${KEY_COUNT} deployment(s) per model, ${KEY_COUNT} * ${MODEL_COUNT} total) ───────────"
-  echo "  # (Anthropic section below adds an equal batch — total: 2 * ${KEY_COUNT} * ${MODEL_COUNT})"
+  echo "  # ───────── Huawei MaaS OpenAI Models (1 deployment per model, ${MODEL_COUNT} total) ───────────"
+  echo "  # (Anthropic section below adds an equal batch — total: 2 × ${MODEL_COUNT})"
+  echo "  # Each deployment declares the full account-scoped pool (RPM/TPM per"
+  echo "  # model per account — shared across keys and endpoints; see models.sh)."
   echo ""
 
   for model_entry in "${MODELS[@]}"; do
-    for i in $(seq 0 $((KEY_COUNT - 1))); do
-      emit_deployment "$model_entry" "$i" "" "huawei_maas/" "HUAWEI_MAAS_API_BASE" "true"
-    done
+    emit_deployment "$model_entry" "" "huawei_maas/" "HUAWEI_MAAS_API_BASE" "true"
   done
 
   echo ""
@@ -303,12 +305,12 @@ trap 'rm -f "$CONFIG_OUT"' EXIT
   echo "  # Prefixed with claude- to avoid routing conflicts with OpenAI deployments"
   echo "  # (LiteLLM routes by model_name; same name for both formats causes"
   echo "  #  /v1/messages to sometimes hit the OpenAI deployment, losing content)"
+  echo "  # Shares the account-scoped RPM/TPM pool with the OpenAI deployment of"
+  echo "  # the same model — simultaneous max use of both formats can exceed it."
   echo ""
 
   for model_entry in "${MODELS[@]}"; do
-    for i in $(seq 0 $((KEY_COUNT - 1))); do
-      emit_deployment "$model_entry" "$i" "claude-" "anthropic/" "HUAWEI_MAAS_ANTHROPIC_API_BASE" "false"
-    done
+    emit_deployment "$model_entry" "claude-" "anthropic/" "HUAWEI_MAAS_ANTHROPIC_API_BASE" "false"
   done
 
   echo ""
@@ -326,12 +328,12 @@ trap 'rm -f "$CONFIG_OUT"' EXIT
   echo ""
   echo "router_settings:"
   echo "  routing_strategy: $ROUTING_STRATEGY"
-  echo "  num_retries: 6 # 7 attempts: survive re-picks of a hot key and still rotate"
-  echo "  cooldown_time: 60 # benched key returns with in-flight drained and the upstream minute rolled"
+  echo "  num_retries: 6 # 7 attempts against the single deployment per model_name (values reviewed in the 1b router dossier)"
+  echo "  cooldown_time: 60 # benched deployment returns with in-flight drained and the upstream minute rolled"
   echo "  allowed_fails: 1 # non-429 failures before cooldown (60s window)"
   echo "  enable_pre_call_checks: true # pre-call context-window filtering"
   echo "  allowed_fails_policy:"
-  echo "    RateLimitErrorAllowedFails: 3 # tolerate a few upstream 429s before benching; avoids empty-pool cascades"
+  echo "    RateLimitErrorAllowedFails: 3 # tolerate a few upstream 429s (4 QPS burst cap) before benching the only deployment"
   echo ""
    echo "general_settings:"
    echo "  database_connection_pool_limit: 10"
@@ -379,52 +381,36 @@ else
   chmod 644 "$CONFIG_FILE"
   log_ok "Generated: $CONFIG_FILE"
 fi
-log_info "Deployments: ${TOTAL_DEPLOYMENTS} total (${KEY_COUNT} per model × ${MODEL_COUNT} models × 2 formats)"
+log_info "Deployments: ${TOTAL_DEPLOYMENTS} total (${MODEL_COUNT} models × 2 formats × 1 key)"
 log_info "Routing strategy: $ROUTING_STRATEGY"
-if [ "$KEY_COUNT" -gt 1 ]; then
-  echo ""
-  log_info "Effective enforced capacity (per model):"
-  for model_entry in "${MODELS[@]}"; do
-    IFS=':' read -r model_name tpm rpm _ <<< "$model_entry"
-    total_rpm=$((rpm * KEY_COUNT))
-    total_tpm=$((tpm * KEY_COUNT))
-    log_dim "  $model_name: $total_rpm RPM, $total_tpm TPM ($KEY_COUNT × $rpm RPM, $KEY_COUNT × $tpm TPM)"
-  done
-fi
+echo ""
+log_info "Upstream capacity (per model, account-scoped):"
+for model_entry in "${MODELS[@]}"; do
+  IFS=':' read -r model_name tpm rpm _ <<< "$model_entry"
+  log_dim "  $model_name: $rpm RPM, $tpm TPM — one pool shared by its 2 deployments (OpenAI + Anthropic formats); both formats maxed simultaneously can exceed it (tolerated 429s)"
+done
 
 # ── Pre-flight MaaS key validation ──
-# Probe every key (0..KEY_COUNT-1) with the same request. Key 0 failure
-# aborts the install (existing behavior); extra-key failures only warn —
-# key 0 still serves traffic and per-deployment health shows in Grafana.
+# Probe the key with a /models request. Failure aborts the install.
 # Never log the key value itself — only the env var name and HTTP status.
 if [ "$DRY_RUN" != true ]; then
-  log_info "Validating MaaS API keys (0..$((KEY_COUNT - 1)))..."
+  log_info "Validating MaaS API key..."
   MAAS_BASE="${HUAWEI_MAAS_API_BASE:-https://api-ap-southeast-1.modelarts-maas.com/openai/v1}"
-  for i in $(seq 0 $((KEY_COUNT - 1))); do
-    KEY_VAR="HUAWEI_MAAS_API_KEY_$i"
-    MAAS_KEY="${!KEY_VAR:-}"
-    if [ "$i" -eq 0 ]; then
-      MAAS_KEY="${MAAS_KEY:-${HUAWEI_MAAS_API_KEY:-}}"
-    fi
-    if [ -z "$MAAS_KEY" ]; then
-      continue
-    fi
+  MAAS_KEY="${HUAWEI_MAAS_API_KEY:-}"
+  if [ -n "$MAAS_KEY" ]; then
     HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -m 10 "$MAAS_BASE/models" --config - 2>/dev/null <<CURLCFG
 header = "Authorization: Bearer $MAAS_KEY"
 CURLCFG
 ) || HTTP_CODE="000"
     if [ "$HTTP_CODE" = "200" ]; then
-      log_ok "$KEY_VAR valid"
+      log_ok "HUAWEI_MAAS_API_KEY valid"
     elif [ "$HTTP_CODE" = "401" ] || [ "$HTTP_CODE" = "403" ]; then
-      if [ "$i" -eq 0 ]; then
-        log_error "MaaS API key rejected (HTTP $HTTP_CODE). Check HUAWEI_MAAS_API_KEY in .env."
-        exit 1
-      fi
-      log_warn "$KEY_VAR rejected (HTTP $HTTP_CODE) — continuing; its deployments will show unhealthy in Grafana."
+      log_error "MaaS API key rejected (HTTP $HTTP_CODE). Check HUAWEI_MAAS_API_KEY in .env."
+      exit 1
     else
-      log_warn "$KEY_VAR endpoint unreachable (HTTP $HTTP_CODE) — may be transient. Continuing (LiteLLM will retry)."
+      log_warn "MaaS endpoint unreachable (HTTP $HTTP_CODE) — may be transient. Continuing (LiteLLM will retry)."
     fi
-  done
+  fi
 else
   log_dim "Dry-run: skipping MaaS key validation"
 fi

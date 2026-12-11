@@ -247,10 +247,11 @@ MODELS_JSON="[]"
 for model_entry in "${MODELS[@]}"; do
   IFS=':' read -r model_name tpm rpm max_tokens max_input max_output input_cost output_cost cache_read_cost cache_creation_cost <<< "$model_entry"
 
-  # Use max_tokens as contextWindow (total context), max_output as maxTokens (output limit)
+  # Use max_input as contextWindow (total context). The catalog's max_tokens
+  # field is the max OUTPUT per LiteLLM cost-map semantics — NOT the context.
   MODELS_JSON=$(echo "$MODELS_JSON" | jq --arg id "$model_name" \
                                     --arg name "$model_name" \
-                                    --argjson cw "$max_tokens" \
+                                    --argjson cw "$max_input" \
                                     --argjson mt "$max_output" \
     '. + [{"id": $id, "name": $name, "contextWindow": $cw, "maxTokens": $mt}]')
 done

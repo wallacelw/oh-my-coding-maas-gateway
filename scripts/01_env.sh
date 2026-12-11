@@ -14,8 +14,7 @@ umask 077  # .env holds secrets — deny group/world access to the temp file dur
 #                HUAWEI_MAAS_API_KEY env var or an interactive prompt.
 #                Configures git hooks to block committing secrets.
 # Inputs:        HUAWEI_MAAS_API_KEY (env var or prompt),
-#                HUAWEI_MAAS_API_KEY_COUNT + HUAWEI_MAAS_API_KEY_1..N (env vars
-#                or prompt), --force (regenerate secrets)
+#                --force (regenerate secrets)
 # Outputs:       .env (chmod 600), git hooks configured
 # Standalone:    yes — ./scripts/01_env.sh
 # ──────────────────────────────────────────────────────────────────────────────
@@ -71,8 +70,6 @@ EXISTING_MAAS_BASE=""
 EXISTING_MAAS_ANTHROPIC_BASE=""
 EXISTING_BIND_ADDRESS=""
 EXISTING_MAAS_KEY=""
-EXISTING_KEY_COUNT=""
-EXISTING_EXTRA_KEYS=()
 EXISTING_UI_USERNAME=""
 EXISTING_UI_PASSWORD=""
 if [ -f "$ENV_FILE" ]; then
@@ -87,21 +84,6 @@ if [ -f "$ENV_FILE" ]; then
   EXISTING_MAAS_KEY="$(sed -n 's/^HUAWEI_MAAS_API_KEY="*\([^"]*\).*/\1/p' "$ENV_FILE" 2>/dev/null || true)"
   EXISTING_UI_USERNAME="$(sed -n 's/^LITELLM_UI_USERNAME="*\([^"]*\).*/\1/p' "$ENV_FILE" 2>/dev/null || true)"
   EXISTING_UI_PASSWORD="$(sed -n 's/^LITELLM_UI_PASSWORD="*\([^"]*\).*/\1/p' "$ENV_FILE" 2>/dev/null || true)"
-  EXISTING_KEY_COUNT="$(sed -n 's/^HUAWEI_MAAS_API_KEY_COUNT="*\([^"]*\).*/\1/p' "$ENV_FILE" 2>/dev/null || true)"
-  # Read existing extra keys (R2: validate numeric before comparison)
-  if [ -n "$EXISTING_KEY_COUNT" ]; then
-    if [[ ! "$EXISTING_KEY_COUNT" =~ ^[0-9]+$ ]]; then
-      log_error "HUAWEI_MAAS_API_KEY_COUNT in existing .env is non-numeric: '$EXISTING_KEY_COUNT'"
-      exit 1
-    fi
-    if [ "$EXISTING_KEY_COUNT" -gt 1 ]; then
-      for i in $(seq 1 $((EXISTING_KEY_COUNT - 1))); do
-        VAR="HUAWEI_MAAS_API_KEY_$i"
-        VAL="$(sed -n "s/^${VAR}=\"*\([^\"]*\).*/\1/p" "$ENV_FILE" 2>/dev/null || true)"
-        [ -n "$VAL" ] && EXISTING_EXTRA_KEYS+=("$VAL")
-      done
-    fi
-  fi
 fi
 
 # ── Generate / preserve secrets ──
@@ -286,68 +268,6 @@ else
   exit 1
 fi
 
-# ── Collect extra MaaS keys for load balancing (env vars or prompt) ──
-EXTRA_KEYS=()
-if [ -n "${HUAWEI_MAAS_API_KEY_COUNT:-}" ]; then
-  # R2: validate numeric before comparison
-  if [[ ! "$HUAWEI_MAAS_API_KEY_COUNT" =~ ^[0-9]+$ ]]; then
-    log_error "HUAWEI_MAAS_API_KEY_COUNT is non-numeric: '$HUAWEI_MAAS_API_KEY_COUNT'"
-    exit 1
-  fi
-  if [ "$HUAWEI_MAAS_API_KEY_COUNT" -gt 1 ]; then
-    for i in $(seq 1 $((HUAWEI_MAAS_API_KEY_COUNT - 1))); do
-      VAR="HUAWEI_MAAS_API_KEY_$i"
-      VAL="${!VAR:-}"
-      if [ -n "$VAL" ]; then
-        if [[ "$VAL" == *"change-me"* ]] || [[ "$VAL" == *"your-"* ]] || [[ "$VAL" == *"xxx"* ]]; then
-          log_error "$VAR has a placeholder value — refusing to use."
-          exit 1
-        fi
-        EXTRA_KEYS+=("$VAL")
-      fi
-    done
-    # R3: warn if actual count doesn't match declared count
-    actual_count=$(( 1 + ${#EXTRA_KEYS[@]} ))
-    if [ "$actual_count" -ne "$HUAWEI_MAAS_API_KEY_COUNT" ]; then
-      log_warn "HUAWEI_MAAS_API_KEY_COUNT=$HUAWEI_MAAS_API_KEY_COUNT but only $actual_count key(s) provided. Using actual count."
-    fi
-  fi
-  # Never silently shrink the key set: if the environment carries fewer
-  # extra keys than the existing .env, preserve the existing keys instead.
-  if [ ${#EXISTING_EXTRA_KEYS[@]} -gt ${#EXTRA_KEYS[@]} ]; then
-    log_warn "Environment provides ${#EXTRA_KEYS[@]} extra key(s) but existing .env has ${#EXISTING_EXTRA_KEYS[@]} — preserving existing keys."
-    log_dim "  Export HUAWEI_MAAS_API_KEY_COUNT + HUAWEI_MAAS_API_KEY_1..N to replace them."
-    EXTRA_KEYS=("${EXISTING_EXTRA_KEYS[@]}")
-  elif [ ${#EXTRA_KEYS[@]} -gt 0 ]; then
-    log_ok "${#EXTRA_KEYS[@]} extra MaaS key(s) from environment"
-  fi
-elif [ ${#EXISTING_EXTRA_KEYS[@]} -gt 0 ]; then
-  EXTRA_KEYS=("${EXISTING_EXTRA_KEYS[@]}")
-  log_ok "${#EXTRA_KEYS[@]} extra MaaS key(s) preserved from existing .env"
-elif is_interactive && [ "${AUTO_YES:-false}" != true ]; then
-  echo ""
-  log_dim "Additional MaaS API keys for load balancing."
-  log_dim "Each extra key multiplies effective RPM/TPM across all models."
-  log_dim "Press Enter without typing anything to skip (0 extra keys)."
-  while true; do
-    echo ""
-    EXTRA_NUM=$(( ${#EXTRA_KEYS[@]} + 1 ))
-    extra_key=$(prompt_input "Extra MaaS API key #$EXTRA_NUM (or press Enter to finish)" "")
-    [ -z "$extra_key" ] && break
-    log_info "Validating key #$EXTRA_NUM..."
-    validate_maas_key "$extra_key" "$MAAS_API_BASE" && rc=0 || rc=$?
-    case $rc in
-      0) log_ok "Extra key #$EXTRA_NUM validated" ;;
-      1) log_warn "Key #$EXTRA_NUM rejected by MaaS API (invalid). Please re-enter or press Enter to skip."
-         continue ;;
-      2) log_warn "Cannot reach MaaS endpoint (may be transient). Accepting key." ;;
-    esac
-    EXTRA_KEYS+=("$extra_key")
-  done
-fi
-
-KEY_COUNT=$(( 1 + ${#EXTRA_KEYS[@]} ))
-
 # ── Validate ──
 ERRORS=0
 if [[ ! "$MASTER_KEY" == sk-* ]]; then
@@ -362,16 +282,6 @@ if [[ "$MAAS_API_KEY" == *"change-me"* ]] || [[ "$MAAS_API_KEY" == *"xxx"* ]]; t
   log_error "HUAWEI_MAAS_API_KEY still has a placeholder value."
   ERRORS=$((ERRORS + 1))
 fi
-for i in "${!EXTRA_KEYS[@]}"; do
-  key="${EXTRA_KEYS[$i]}"
-  if [ -z "$key" ]; then
-    log_error "Additional MaaS API key $((i + 1)) is empty."
-    ERRORS=$((ERRORS + 1))
-  elif [[ "$key" == *"change-me"* ]] || [[ "$key" == *"xxx"* ]]; then
-    log_error "Additional MaaS API key $((i + 1)) still has a placeholder value."
-    ERRORS=$((ERRORS + 1))
-  fi
-done
 if [[ ! "$PROM_RETENTION" =~ ^([0-9]+)([dhw])$ ]]; then
   log_error "PROMETHEUS_RETENTION must be a Prometheus duration like 30d, 14d, 7d. Got: $PROM_RETENTION"
   ERRORS=$((ERRORS + 1))
@@ -410,12 +320,7 @@ PROMETHEUS_RETENTION="${PROM_RETENTION}"
 
 # ── Huawei MaaS ──────────────────────────────────
 HUAWEI_MAAS_API_KEY="${MAAS_API_KEY}"
-HUAWEI_MAAS_API_KEY_COUNT="${KEY_COUNT}"
-HUAWEI_MAAS_API_KEY_0="${MAAS_API_KEY}"
 EOF
-for i in "${!EXTRA_KEYS[@]}"; do
-  echo "HUAWEI_MAAS_API_KEY_$((i + 1))=\"${EXTRA_KEYS[$i]}\"" >> "$ENV_FILE.tmp"
-done
 cat >> "$ENV_FILE.tmp" <<EOF
 
 # ── MaaS Endpoint ──────────────────────────────────
@@ -471,8 +376,6 @@ echo ""
 log_ok ".env written: $ENV_FILE (chmod 600)"
 echo ""
 log_dim "HUAWEI_MAAS_API_KEY   = $(mask_key "$MAAS_API_KEY")"
-echo ""
-log_dim "MAAS API key count    = ${KEY_COUNT}"
 echo ""
 log_dim "LITELLM_MASTER_KEY    = $(mask_key "$MASTER_KEY")"
 echo ""

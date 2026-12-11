@@ -7,7 +7,8 @@ description: Operational companion for the oh-my-coding-maas-gateway LiteLLM pro
 
 Operational companion for a self-hosted LiteLLM proxy routing Huawei MaaS
 models to opencode, Codex CLI, Claude Code CLI, and Pi agent with virtual
-keys, multi-key load balancing, and Prometheus + Grafana observability.
+keys, dual-format (OpenAI + Anthropic) routing, and Prometheus + Grafana
+observability.
 
 ## When Invoked
 
@@ -141,37 +142,34 @@ skill to be discovered.
 
 Ask the user which type of key:
 
-**a) Add a MaaS load-balancing key**
+**a) Rotate the Huawei MaaS API key (the single upstream key)**
 
-This adds another Huawei MaaS API key for load balancing across multiple
-keys, increasing throughput.
+The gateway uses one upstream MaaS key. The upstream rate-limit pool is
+per account per model — additional keys do not multiply quota — so this
+procedure rotates rather than adds.
 
-**Step 1**: Ask the user for the new MaaS API key (from Huawei cloud
-console, region ap-southeast-1, starts with `sk-`).
+**Step 1**: Create the new key in the ModelArts console (region
+ap-southeast-1). It takes a few minutes to become valid; keys are
+region-locked and shown only once — save it immediately.
 
-**Step 2**: Read the current key count from `.env`:
+**Step 2**: Update `.env`:
 ```bash
-CURRENT_COUNT=$(grep '^HUAWEI_MAAS_API_KEY_COUNT=' .env | cut -d= -f2 | tr -d '"')
-NEW_INDEX=$CURRENT_COUNT
-NEW_COUNT=$((CURRENT_COUNT + 1))
+sed -i 's|^HUAWEI_MAAS_API_KEY=.*|HUAWEI_MAAS_API_KEY="sk-the-new-key"|' .env
 ```
 
-**Step 3**: Append the new key to `.env` and update the count:
+**Step 3**: Restart LiteLLM (the config references the key via
+`os.environ/HUAWEI_MAAS_API_KEY`):
 ```bash
-echo "HUAWEI_MAAS_API_KEY_${NEW_INDEX}=\"sk-the-new-key\"" >> .env
-sed -i "s/^HUAWEI_MAAS_API_KEY_COUNT=.*/HUAWEI_MAAS_API_KEY_COUNT=\"${NEW_COUNT}\"/" .env
+docker compose restart litellm
 ```
 
-**Step 4**: Regenerate LiteLLM config and restart (this creates
-deployments for all models across all keys including the new one):
-```bash
-./scripts/02_litellm.sh
-```
-
-**Step 5**: Verify:
+**Step 4**: Verify:
 ```bash
 ./scripts/05_validate.sh
 ```
+
+**Step 5**: Once confirmed working, delete the old key in the ModelArts
+console — deletion invalidates it immediately.
 
 **b) Mint a LiteLLM virtual key**
 
@@ -214,8 +212,11 @@ Models are in `scripts/helpers/models.sh`. Format:
 ```
 model_name:tpm:rpm:max_tokens:max_input:max_output:input_cost:output_cost:cache_read_cost:cache_creation_cost
 ```
-`cache_read_cost` and `cache_creation_cost` are 0 for models without
-cache support.
+`max_tokens` is the max OUTPUT (LiteLLM cost-map semantics); `max_input`
+is the context window. `cache_read_cost` and `cache_creation_cost` are 0
+for models without cache support. The `tpm`/`rpm` values are the
+account-scoped upstream pool (per model per account — shared across keys
+and endpoints), declared on each deployment.
 Off-peak pricing is configured separately in the `OFF_PEAK_PRICING` array
 (format: `model_name|hours_utc|input_cost|output_cost|cache_read_cost`).
 Only models with off-peak pricing are listed; rates are absolute values.

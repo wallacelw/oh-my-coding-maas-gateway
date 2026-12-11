@@ -169,11 +169,6 @@ check_binary_installed() {
 
 # ── Load .env if present ──
 source_env "$PROJECT_DIR"
-KEY_COUNT="${HUAWEI_MAAS_API_KEY_COUNT:-1}"
-if ! [[ "$KEY_COUNT" =~ ^[0-9]+$ ]]; then
-  log_error "HUAWEI_MAAS_API_KEY_COUNT must be a positive integer. Got: $KEY_COUNT"
-  exit 1
-fi
 
 log_step "oh-my-coding-maas-gateway — Validation"
 if [ "$DRY_RUN" = true ]; then
@@ -213,11 +208,6 @@ if [ "$RUN_LITELLM" = true ]; then
         pass "$VAR is set (len=${#VAL})"
       fi
     done
-    if [ -n "${HUAWEI_MAAS_API_KEY_COUNT:-}" ]; then
-      pass "HUAWEI_MAAS_API_KEY_COUNT = $HUAWEI_MAAS_API_KEY_COUNT"
-    else
-      warn "HUAWEI_MAAS_API_KEY_COUNT not set (defaulting to 1)"
-    fi
 
     # C1: BIND_ADDRESS exposure check
     BIND_ADDR="${BIND_ADDRESS:-127.0.0.1}"
@@ -241,16 +231,14 @@ if [ "$RUN_LITELLM" = true ]; then
       fi
     fi
 
-    # H2: All MaaS API keys present
-    for i in $(seq 0 $((KEY_COUNT - 1))); do
-      VAR="HUAWEI_MAAS_API_KEY_$i"
-      VAL="${!VAR:-}"
-      if [ -z "$VAL" ]; then
-        fail "$VAR is not set in .env (referenced by config.yaml)"
-      else
-        pass "$VAR is set (len=${#VAL})"
-      fi
-    done
+    # H2: Legacy multi-key vars must be gone (single-key topology since the
+    # 1a review; stale vars are ignored — re-run 01_env.sh to clean .env)
+    LEGACY_KEY_VARS=$(grep -cE '^HUAWEI_MAAS_API_KEY_(COUNT|[0-9]+)=' "$PROJECT_DIR/.env" 2>/dev/null || true); LEGACY_KEY_VARS=${LEGACY_KEY_VARS:-0}
+    if [ "$LEGACY_KEY_VARS" -eq 0 ]; then
+      pass "No legacy multi-key vars in .env"
+    else
+      warn "Legacy multi-key vars present in .env ($LEGACY_KEY_VARS line(s)) — ignored; re-run scripts/01_env.sh to clean"
+    fi
 
     # H2b: Endpoint base vars present (referenced via os.environ/ in config.yaml;
     # an unset var deploys deployments with an empty base)
@@ -387,11 +375,11 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
   if [ -f "$CONFIG_FILE" ]; then
     pass "litellm_config.yaml exists (generated)"
     DEPLOYMENT_COUNT=$(grep -c '^[[:space:]]*- model_name:' "$CONFIG_FILE" 2>/dev/null || true); DEPLOYMENT_COUNT=${DEPLOYMENT_COUNT:-0}
-    EXPECTED_DEPLOYMENTS=$((KEY_COUNT * MODEL_COUNT * 2))
+    EXPECTED_DEPLOYMENTS=$((MODEL_COUNT * 2))
     if [ "$DEPLOYMENT_COUNT" = "$EXPECTED_DEPLOYMENTS" ]; then
-      pass "Deployment count: $DEPLOYMENT_COUNT ($MODEL_COUNT models × $KEY_COUNT keys × 2 formats)"
+      pass "Deployment count: $DEPLOYMENT_COUNT ($MODEL_COUNT models × 2 formats)"
     else
-      warn "Deployment count: $DEPLOYMENT_COUNT (expected $EXPECTED_DEPLOYMENTS = $MODEL_COUNT models × $KEY_COUNT keys × 2 formats)"
+      warn "Deployment count: $DEPLOYMENT_COUNT (expected $EXPECTED_DEPLOYMENTS = $MODEL_COUNT models × 2 formats)"
     fi
 
     # H5: Config freshness (.env vs config.yaml)
@@ -438,14 +426,15 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
     # deployments use the native huawei_maas/<model> provider (cost map
     # supplies pricing/metadata — no model_info emitted); only the
     # Anthropic-format (claude-*) passthrough deployments carry model_info,
-    # so every model_info-derived count is × 1 format × keys.
+    # so every model_info-derived count is × 1 format (1 deployment per model
+    # per format — single key).
     OFF_PEAK_COUNT=${#OFF_PEAK_PRICING[@]}
     REASONING_COUNT=${#REASONING_MODELS[@]}
     VISION_COUNT=${#VISION_MODELS[@]}
 
-    # Native upstream wiring: MODEL_COUNT models × keys on the OpenAI format
+    # Native upstream wiring: MODEL_COUNT models on the OpenAI format
     HUAWEI_MAAS_UPSTREAMS=$(grep -c 'model: huawei_maas/' "$CONFIG_FILE" 2>/dev/null || true); HUAWEI_MAAS_UPSTREAMS=${HUAWEI_MAAS_UPSTREAMS:-0}
-    EXPECTED_NATIVE=$((MODEL_COUNT * KEY_COUNT))
+    EXPECTED_NATIVE=$MODEL_COUNT
     if [ "$HUAWEI_MAAS_UPSTREAMS" = "$EXPECTED_NATIVE" ]; then
       pass "Native huawei_maas upstreams: $HUAWEI_MAAS_UPSTREAMS (expected $EXPECTED_NATIVE)"
     else
@@ -462,17 +451,17 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
       fail "Manual model_info count: $MANUAL_COSTS (expected $EXPECTED_NATIVE — Anthropic-only)"
     fi
 
-    # Off-peak pricing: OFF_PEAK_COUNT models × 1 format (Anthropic) × keys
+    # Off-peak pricing: OFF_PEAK_COUNT models × 1 format (Anthropic)
     OFF_PEAK_BLOCKS=$(grep -c 'off_peak_pricing:' "$CONFIG_FILE" 2>/dev/null || true); OFF_PEAK_BLOCKS=${OFF_PEAK_BLOCKS:-0}
-    EXPECTED_OFF_PEAK=$((OFF_PEAK_COUNT * KEY_COUNT))
+    EXPECTED_OFF_PEAK=$OFF_PEAK_COUNT
     if [ "$OFF_PEAK_BLOCKS" = "$EXPECTED_OFF_PEAK" ]; then
       pass "Off-peak pricing blocks present (expected $EXPECTED_OFF_PEAK)"
     else
       fail "Off-peak pricing blocks: $OFF_PEAK_BLOCKS (expected $EXPECTED_OFF_PEAK)"
     fi
 
-    # Capability flag counts: MODEL_COUNT models × 1 format (Anthropic) × keys
-    EXPECTED_CAP=$((MODEL_COUNT * KEY_COUNT))
+    # Capability flag counts: MODEL_COUNT models × 1 format (Anthropic)
+    EXPECTED_CAP=$MODEL_COUNT
     for flag in 'mode: chat' 'supports_function_calling: true' 'description:' 'organization: Huawei Cloud'; do
       FLAG_COUNT=$(grep -c "$flag" "$CONFIG_FILE" 2>/dev/null || true); FLAG_COUNT=${FLAG_COUNT:-0}
       if [ "$FLAG_COUNT" = "$EXPECTED_CAP" ]; then
@@ -482,34 +471,34 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
       fi
     done
 
-    # supports_reasoning: REASONING_COUNT models × 1 format × keys = true
-    # Remaining (MODEL_COUNT - REASONING_COUNT) models × 1 format × keys = false
+    # supports_reasoning: REASONING_COUNT models × 1 format = true
+    # Remaining (MODEL_COUNT - REASONING_COUNT) models × 1 format = false
     REASONING_TRUE_COUNT=$(grep -c 'supports_reasoning: true' "$CONFIG_FILE" 2>/dev/null || true); REASONING_TRUE_COUNT=${REASONING_TRUE_COUNT:-0}
-    EXPECTED_REASONING_TRUE=$((REASONING_COUNT * KEY_COUNT))
+    EXPECTED_REASONING_TRUE=$REASONING_COUNT
     if [ "$REASONING_TRUE_COUNT" = "$EXPECTED_REASONING_TRUE" ]; then
       pass "supports_reasoning: true count: $REASONING_TRUE_COUNT (expected $EXPECTED_REASONING_TRUE)"
     else
       fail "supports_reasoning: true count: $REASONING_TRUE_COUNT (expected $EXPECTED_REASONING_TRUE)"
     fi
     REASONING_FALSE_COUNT=$(grep -c 'supports_reasoning: false' "$CONFIG_FILE" 2>/dev/null || true); REASONING_FALSE_COUNT=${REASONING_FALSE_COUNT:-0}
-    EXPECTED_REASONING_FALSE=$(( (MODEL_COUNT - REASONING_COUNT) * KEY_COUNT ))
+    EXPECTED_REASONING_FALSE=$((MODEL_COUNT - REASONING_COUNT))
     if [ "$REASONING_FALSE_COUNT" = "$EXPECTED_REASONING_FALSE" ]; then
       pass "supports_reasoning: false count: $REASONING_FALSE_COUNT (expected $EXPECTED_REASONING_FALSE)"
     else
       fail "supports_reasoning: false count: $REASONING_FALSE_COUNT (expected $EXPECTED_REASONING_FALSE)"
     fi
 
-    # supports_vision: VISION_COUNT models × 1 format × keys = true
-    # Remaining (MODEL_COUNT - VISION_COUNT) models × 1 format × keys = false
+    # supports_vision: VISION_COUNT models × 1 format = true
+    # Remaining (MODEL_COUNT - VISION_COUNT) models × 1 format = false
     VISION_TRUE_COUNT=$(grep -c 'supports_vision: true' "$CONFIG_FILE" 2>/dev/null || true); VISION_TRUE_COUNT=${VISION_TRUE_COUNT:-0}
-    EXPECTED_VISION_TRUE=$((VISION_COUNT * KEY_COUNT))
+    EXPECTED_VISION_TRUE=$VISION_COUNT
     if [ "$VISION_TRUE_COUNT" = "$EXPECTED_VISION_TRUE" ]; then
       pass "supports_vision: true count: $VISION_TRUE_COUNT (expected $EXPECTED_VISION_TRUE)"
     else
       fail "supports_vision: true count: $VISION_TRUE_COUNT (expected $EXPECTED_VISION_TRUE)"
     fi
     VISION_FALSE_COUNT=$(grep -c 'supports_vision: false' "$CONFIG_FILE" 2>/dev/null || true); VISION_FALSE_COUNT=${VISION_FALSE_COUNT:-0}
-    EXPECTED_VISION_FALSE=$(( (MODEL_COUNT - VISION_COUNT) * KEY_COUNT ))
+    EXPECTED_VISION_FALSE=$((MODEL_COUNT - VISION_COUNT))
     if [ "$VISION_FALSE_COUNT" = "$EXPECTED_VISION_FALSE" ]; then
       pass "supports_vision: false count: $VISION_FALSE_COUNT (expected $EXPECTED_VISION_FALSE)"
     else
@@ -517,13 +506,13 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
     fi
 
     # Off-peak pricing only on OFF_PEAK_PRICING models (Anthropic format only)
-    # Verify each expected model has at least one off_peak_pricing block per key.
+    # Verify each expected model has at least one off_peak_pricing block.
     # Only the Anthropic deployments carry the manual block — the native cost
     # map covers the OpenAI side (claude-* names are custom, so they need it).
     for off_peak_entry in "${OFF_PEAK_PRICING[@]}"; do
       off_peak_model="${off_peak_entry%%|*}"
       OFF_PEAK_FOR_MODEL=$(grep -A 20 "model_name: \\(claude-\\)\\?$off_peak_model" "$CONFIG_FILE" 2>/dev/null | grep -c 'off_peak_pricing:' || true); OFF_PEAK_FOR_MODEL=${OFF_PEAK_FOR_MODEL:-0}
-      EXPECTED_PER_MODEL=$KEY_COUNT
+      EXPECTED_PER_MODEL=1
       if [ "$OFF_PEAK_FOR_MODEL" -ge "$EXPECTED_PER_MODEL" ]; then
         pass "Off-peak pricing present for $off_peak_model ($OFF_PEAK_FOR_MODEL blocks)"
       else
@@ -550,6 +539,84 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
         fail "Off-peak pricing incorrectly present for $no_off_peak_model ($NO_OFF_PEAK blocks)"
       fi
     done
+
+    # ── Pricing drift: models.sh vs the container's huawei_maas cost map ──
+    # The manual Anthropic-side model_info must stay value-identical to the
+    # native huawei_maas/* rows of the cost map inside the running container
+    # (costs, context/output limits, off-peak block). Warned-skip when the
+    # container is not running (e.g. fresh-install validation pre-docker).
+    if docker compose -f "$PROJECT_DIR/docker-compose.yml" ps litellm --format '{{.State}}' 2>/dev/null | grep -q running; then
+      DRIFT_JSON="["
+      _first=1
+      for model_entry in "${MODELS[@]}"; do
+        IFS=':' read -r m _ _ _ max_in max_out in_cost out_cost cache_read _ <<< "$model_entry"
+        op_json=null
+        for op_entry in "${OFF_PEAK_PRICING[@]}"; do
+          if [ "${op_entry%%|*}" = "$m" ]; then
+            IFS='|' read -r op_hours op_in op_out op_cache <<< "${op_entry#*|}"
+            op_json="{\"hours\":\"$op_hours\",\"input\":$op_in,\"output\":$op_out,\"cache_read\":$op_cache}"
+            break
+          fi
+        done
+        [ "$_first" -eq 1 ] || DRIFT_JSON+=","
+        _first=0
+        DRIFT_JSON+="{\"model\":\"$m\",\"input\":$in_cost,\"output\":$out_cost,\"cache_read\":$cache_read,\"max_input\":$max_in,\"max_output\":$max_out,\"off_peak\":$op_json}"
+      done
+      DRIFT_JSON+="]"
+      DRIFT_RESULT=$(printf '%s' "$DRIFT_JSON" | docker compose -f "$PROJECT_DIR/docker-compose.yml" exec -T litellm python -c '
+import sys, json
+cat = json.load(sys.stdin)
+import litellm
+m = litellm.model_cost
+errs = []
+for c in cat:
+    name = c["model"]
+    row = m.get("huawei_maas/" + name)
+    if row is None:
+        errs.append(name + ": no huawei_maas row in cost map")
+        continue
+    for cat_key, row_key in (("input", "input_cost_per_token"), ("output", "output_cost_per_token"), ("cache_read", "cache_read_input_token_cost"), ("max_input", "max_input_tokens"), ("max_output", "max_output_tokens")):
+        got = row.get(row_key)
+        if got is None or abs(float(got) - float(c[cat_key])) > 1e-15:
+            errs.append(name + "." + row_key + ": catalog " + str(c[cat_key]) + " vs cost map " + str(got))
+    op = c["off_peak"]
+    row_op = row.get("off_peak_pricing")
+    if op is None:
+        if row_op:
+            errs.append(name + ".off_peak: catalog none vs cost map present")
+    elif not row_op:
+        errs.append(name + ".off_peak: catalog present vs cost map none")
+    else:
+        if row_op.get("hours_utc") != op["hours"]:
+            errs.append(name + ".off_peak.hours: " + op["hours"] + " vs " + str(row_op.get("hours_utc")))
+        for cat_key, row_key in (("input", "input_cost_per_token"), ("output", "output_cost_per_token"), ("cache_read", "cache_read_input_token_cost")):
+            got = row_op.get(row_key)
+            if got is None or abs(float(got) - float(op[cat_key])) > 1e-15:
+                errs.append(name + ".off_peak." + row_key + ": catalog " + str(op[cat_key]) + " vs cost map " + str(got))
+if errs:
+    print("DRIFT")
+    for e in errs:
+        print("  " + e)
+else:
+    print("OK " + str(len(cat)))
+' 2>/dev/null) || DRIFT_RESULT="EXEC-FAILED"
+      case "$DRIFT_RESULT" in
+        "OK "*)
+          pass "Pricing drift: catalog matches the container cost map (${DRIFT_RESULT#OK } models)"
+          ;;
+        DRIFT*)
+          fail "Pricing drift: models.sh vs container cost map"
+          printf '%s\n' "$DRIFT_RESULT" | while IFS= read -r _dl; do
+            [ "$_dl" = "DRIFT" ] || log_dim "  $_dl"
+          done
+          ;;
+        *)
+          warn "Pricing drift check could not run (container exec failed)"
+          ;;
+      esac
+    else
+      warn "Pricing drift check skipped (litellm container not running)"
+    fi
   else
     warn "litellm_config.yaml not found — run scripts/02_litellm.sh"
   fi
