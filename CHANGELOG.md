@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.2] - 2026-12-11
+
+### Added — pre-merge component review plan
+
+- `docs/review/plan.md`: master plan for the gated pre-merge review — 18
+  phases across 4 stages (LiteLLM + data layer, observability, coding
+  tools, scripts end-to-end), each phase a committed dossier with per-item
+  user gates, plus the fold-in mapping for known follow-ups, a pin
+  snapshot baseline, and the gate log recording every decision.
+- Structural decisions recorded: committed dossiers, per-item gates,
+  commit-per-phase / bump-per-stage git policy. The merge to `main` stays
+  held until all stage gates pass.
+
 ## [2.1.1] - 2026-12-11
 
 ### Fixed — oracle review round (P3 + P4 gates) and docs sync

@@ -1,0 +1,99 @@
+# Pre-merge component review — master plan
+
+The `opencode-v2` branch (VERSION 2.1.1, commit 8036911) is complete and
+validated (170 passed / 0 failed / 2 warnings out of 172 checks,
+`--skip-codex`), but the merge to `main` is deliberately held. First every
+component is reviewed and upgraded, and the scripts are re-proven across
+their usage cases. The user reviews and gates each phase manually; nothing
+merges until every gate has passed.
+
+This file is the single source of truth for the effort. The gate log at the
+bottom records every decision as phases pass.
+
+## Gate rhythm — every phase, same loop
+
+1. **DOSSIER** — evidence gathered: current state, upstream diff, audit
+   findings. Every item tagged `[KEEP]` / `[PROPOSE]` / `[QUESTION]`.
+   Committed as `docs/review/stage-N/<phase>-<slug>.md`.
+2. **REVIEW** — the user walks the dossier and decides per item:
+   accept / change / reject.
+3. **IMPLEMENT** — only approved items are applied.
+4. **VALIDATE** — evidence produced: exact commands, exit codes, output.
+5. **GATE** — the user reviews the evidence and approves the next phase, or
+   sends the phase back.
+
+## Git and version policy
+
+- Dossier commits when built; implementation commits after its gate passes.
+- One version bump closes each stage (PATCH for fixes/pins, MINOR when a
+  stage adds features). Dossier-only commits ride inside the stage batch.
+- The live box runs the branch, so implementations are validated against the
+  running stack where applicable; destructive cases (fresh install, uninstall
+  matrix) run sandboxed in Stage 4.
+- Validation baseline: `./scripts/05_validate.sh --skip-codex` (codex absent
+  on this box — its install decision is Phase 3c).
+
+## Stage 1 — LiteLLM + data layer
+
+| Phase | Dossier | Scope | Starting points / fold-ins |
+|---|---|---|---|
+| 1a | `stage-1/1a-deployments.md` | All 12 deployments (2 models × 3 keys × 2 formats): rpm/tpm vs Huawei's real per-key limits, context/output caps, OpenAI + Anthropic formats, key rotation | rpm:100 / tpm:2M per key — verify against Huawei's actual limits. Fold-ins: `use_chat_completions_api` code-vs-comment fix (02:221); pricing-drift detector proposal (models.sh vs upstream cost map). |
+| 1b | `stage-1/1b-load-balancing.md` | `usage-based-routing-v2` vs alternatives (simple-shuffle, least-busy, latency-based); retries, cooldowns, fallbacks; per-worker placement caveat | LiteLLM docs recommend simple-shuffle for perf; we chose usage-based — re-justify or switch. |
+| 1c | `stage-1/1c-ui-info.md` | Admin UI model display: logo, provider, pricing resolution for custom-named deployments with `huawei_maas/*` upstreams; what `model_info` can set | Custom names may show generic icons — fixable or acceptable? |
+| 1d | `stage-1/1d-postgres.md` | Postgres 16-alpine (17/18 exist), pool limits, migration posture, backup policy, LiteLLM DB-sizing guidance | Major upgrade = data migration — likely stay on 16, but review. |
+| 1e | `stage-1/1e-redis.md` | Redis: not deployed. What LiteLLM features want it (caching, auth cache, coordination, alerting); single-instance tradeoffs | Add-or-not is a user decision. |
+| 1f | `stage-1/1f-features.md` | Features to explore: spend alerting, `proxy_batch_write_at`, `trusted_proxy_ranges`, `disable_error_logs`, request timeout, Rust `/v1/messages` fast-path, `/model/deprecations` | We upgraded the engine but drive it like v1.109. |
+| 1g | `stage-1/1g-version.md` | LiteLLM v1.113.1 → v1.113.2 | Patch bump, low risk. |
+
+## Stage 2 — Prometheus + Grafana
+
+| Phase | Dossier | Scope | Starting points / fold-ins |
+|---|---|---|---|
+| 2a | `stage-2/2a-prometheus.md` | Prometheus v3.16.0 → v3.17.0; scrape config, retention, recording rules (none today — worth some?) | — |
+| 2b | `stage-2/2b-grafana-dashboard.md` | Grafana 13.3.1 → v13.4.0; full dashboard audit: current panels vs the complete LiteLLM metric inventory | Missing candidates: per-key spend, latency histograms, error rates, cache metrics beyond the one panel. |
+| 2c | `stage-2/2c-exploration-ux.md` | Exploration UX: dashboard variables, drill-downs, whether a second dashboard (per-tool spend) earns its keep | — |
+
+## Stage 3 — Coding tools (one by one)
+
+| Phase | Dossier | Scope | Starting points / fold-ins |
+|---|---|---|---|
+| 3a | `stage-3/3a-opencode-slim.md` | opencode 2.5.1 (current) + slim 3.0.8 → 3.0.9; config/preset review; unadopted v2 features (automations, worktrees, Code Mode, SDK) | Fold-ins: REFERENCE `lsp` wording fix; slim 3.0.9 bump; installed-skill dead links (SKILL.md side); websearch provider-agnostic conditional; slim installer `lsp:true` re-add quirk. |
+| 3b | `stage-3/3b-claude-code.md` | Claude Code 2.1.326 → 2.1.331+; env/settings review; gateway-compat findings | — |
+| 3c | `stage-3/3c-codex.md` | Codex: not installed — install-or-not decision; config template + `/v1/responses` bridge review | Installing would also un-`--skip-codex` the validation baseline. |
+| 3d | `stage-3/3d-pi.md` | pi 1.4.0 → 1.6.0; models.json, compat knobs, LiteLLM-specific fixes | — |
+
+## Stage 4 — Scripts end-to-end
+
+| Phase | Dossier | Scope | Starting points / fold-ins |
+|---|---|---|---|
+| 4a | `stage-4/4a-helpers.md` | Helpers line-by-line: common, keys, mcp, models, versions, prereqs, skills, grafana_shots | Fold-in: single versions manifest (fold SLIM_VERSION / OPENCODE_MIN_VERSION / bundle pins into one consumed-everywhere source). |
+| 4b | `stage-4/4b-numbered-scripts.md` | Numbered scripts: 01–07, 03a–03d | Fold-ins: kill `grep -A 20` distance checks (05:525,546 — emit a machine-readable manifest or parse the YAML); migration-jq unit test (03a:244-276); 02 `stat -c` vs shared `file_perms` helper. |
+| 4c | `stage-4/4c-orchestration.md` | bootstrap, update, uninstall, install-skill | Fold-ins: `update.sh --no-commit` (separate binary updates from repo mutation); installed-skill dead links (install-skill.sh side). |
+| 4d | `stage-4/4d-usage-cases.md` | Usage-case matrix: fresh install (sandboxed), idempotent re-run, per-component update, `git pull` + update (the real merge scenario from main's 1.36.4), full uninstall, per-tool uninstall, dry-run, interactive vs non-interactive, `--skip` flags | Fold-in: `update.sh --selftest` harness so update paths get exercised without waiting for upstream releases. |
+
+## Pin snapshot (baseline at plan time — re-verify at dossier build)
+
+| Component | Branch pin | Upstream at plan time |
+|---|---|---|
+| LiteLLM | v1.113.1 | v1.113.2 |
+| Postgres | 16-alpine (16.16 running) | 17 / 18 exist |
+| Prometheus | v3.16.0 | v3.17.0 |
+| Grafana | 13.3.1 | v13.4.0 |
+| opencode | 2.5.1 (floor 2.3.0) | 2.5.1 (current) |
+| slim | 3.0.8 | 3.0.9 |
+| Claude Code | 2.1.326 | 2.1.331+ |
+| Codex | not installed | 0.172+ |
+| pi | 1.4.0 | 1.6.0 |
+
+## Terminal — final gate
+
+After Stage 4's gate: one full validation pass
+(`./scripts/05_validate.sh`, codex check included if 3c installed it),
+the complete gate log reviewed, then the merge gate: merge `opencode-v2` →
+`main`, push, and cut the release.
+
+## Gate log
+
+| Phase | Dossier committed | Decisions | Implemented | Validated | Gate |
+|---|---|---|---|---|---|
+| — | — | — | — | — | — |
