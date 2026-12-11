@@ -1,6 +1,6 @@
 # Stage 1d — PostgreSQL & data lifecycle (dossier)
 
-Status: **FOR REVIEW** — gate 1d
+Status: **IMPLEMENTED — awaiting evidence gate** (decisions 2026-12-12)
 Built: 2026-12-12 · branch `opencode-v2` @ `9a1c871` (VERSION 2.1.2)
 
 ## Evidence base
@@ -146,3 +146,44 @@ new spend-log rows carry no `model_map_information` (SQL check);
 4. **1d-5**: run the one-time reclaim (backlog delete + VACUUM FULL) and
    delete the 4.9 GB pre-upgrade dump — or archive the dump off-box
    first?
+
+## 5. Gate decisions & implementation record (2026-12-12)
+
+**Decisions (user, per-item):** retention **30d**; slimming + retention +
+error-log package applied; image pinned to `postgres:16.16-alpine3.25`;
+one-time reclaim run with the pre-upgrade dump deleted.
+
+**Implemented:**
+
+- `docker-compose.yml`: `postgres:16-alpine` → `postgres:16.16-alpine3.25`
+  (the versions getter picked it up automatically — the deploy log line
+  now prints the full pin).
+- `02_litellm.sh` general_settings emission: `disable_error_logs`,
+  `disable_pre_routing_error_logs`,
+  `spend_logs_metadata_fields: {exclude: [model_map_information]}`,
+  `maximum_spend_logs_retention_period: "30d"`,
+  `maximum_spend_logs_cleanup_cron: "0 4 * * *"` (04:00 UTC),
+  `maximum_health_check_retention_period: "7d"` — with comments stating
+  the rationale.
+- `REFERENCE.md`: settings-table rows + the config example updated.
+- Live box: config regenerated, stack recreated and healthy; the
+  cleanup job **registered** (`LiteLLM_ScheduledJobRun`: `spend_log_cleanup`,
+  `cron:0 4 * * *`, PENDING for 04:00 UTC).
+
+**Validation evidence (2026-12-12):**
+
+- **One-time reclaim**: batched DELETE of the backlog (143,124 +
+  187,690 + 211,673 spend-log rows beyond 30d; 133,403 health-check rows
+  beyond 7d) + `VACUUM FULL` on both tables:
+  **DB 2628 MB → 485 MB** (−81%); SpendLogs 2477 MB / 634,019 rows →
+  439 MB / 91,542 rows; HealthCheckTable 110 MB → 4 MB. The 4.9 GB
+  pre-upgrade dump deleted (`backups/` now empty).
+- **New-row slimming verified**: a fresh request's log row carries
+  2,610 bytes of metadata (was ~11 KB) with `model_map_information`
+  absent (`metadata ? 'model_map_information'` = false) — the remaining
+  keys (usage_object, cost_breakdown, …) power the UI cost views.
+- `./scripts/05_validate.sh --skip-codex` → **168 passed, 0 failed,
+  1 warning out of 169** (the known rea BYO-engines note).
+- Steady-state projection: ~22K rows/week × ~2.6 KB ≈ 60 MB/month
+  before retention; with 30d retention the table plateaus at
+  ≈ 130K rows / tens of MB.

@@ -302,6 +302,13 @@ general_settings:
   disable_env_credential_login: true      # env-credential login disabled; master key cannot sign in to the Admin UI
   background_health_checks: true           # periodically health-check all deployments
   health_check_interval: 300               # seconds between background health checks
+  disable_error_logs: True                 # LLM exceptions stay out of the DB
+  disable_pre_routing_error_logs: True     # rejected-request rows stay out of the DB
+  spend_logs_metadata_fields:              # slim new spend-log rows
+    exclude: [model_map_information]       # the ~9.6 KB deployment map otherwise copied per row
+  maximum_spend_logs_retention_period: "30d"   # enables the cleanup job
+  maximum_spend_logs_cleanup_cron: "0 4 * * *" # 04:00 UTC daily
+  maximum_health_check_retention_period: "7d"  # HealthCheckTable retention
 ```
 
 ### Provider Types
@@ -438,6 +445,12 @@ below describe the manual block:
 | `router_settings.enable_pre_call_checks` | `true` | Pre-call context-window filtering. Oversized prompts fail fast with a context-window error instead of going upstream. NOT a tpm/rpm control |
 | `general_settings.database_connection_pool_limit` | 10 | Max PostgreSQL connection pool size |
 | `general_settings.database_connection_timeout` | 60 | DB connection acquisition timeout (seconds) |
+| `general_settings.disable_error_logs` | `True` | Keep LLM exceptions out of the DB (container logs / Prometheus instead) |
+| `general_settings.disable_pre_routing_error_logs` | `True` | Keep rejected-request rows out of the DB |
+| `general_settings.spend_logs_metadata_fields` | `{exclude: [model_map_information]}` | Slim new spend-log rows — the deployment map (~9.6 KB) is otherwise copied into every row's metadata |
+| `general_settings.maximum_spend_logs_retention_period` | `"30d"` | Spend-log retention; enables the opt-in cleanup job (without it nothing is ever deleted) |
+| `general_settings.maximum_spend_logs_cleanup_cron` | `"0 4 * * *"` | Cleanup schedule (04:00 UTC daily) |
+| `general_settings.maximum_health_check_retention_period` | `"7d"` | HealthCheckTable retention (never self-cleans otherwise) |
 | `general_settings.allow_client_side_credentials` | true | Allow client-side credential pass-through |
 | `general_settings.disable_env_credential_login` | true | Env-credential login disabled — the master key cannot sign in to the Admin UI; use the DB-backed admin account |
 | `general_settings.background_health_checks` | true | Periodically health-check all deployments |
