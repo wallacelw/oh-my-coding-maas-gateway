@@ -96,4 +96,5 @@ the complete gate log reviewed, then the merge gate: merge `opencode-v2` →
 
 | Phase | Dossier committed | Decisions | Implemented | Validated | Gate |
 |---|---|---|---|---|---|
-| 1a | ✓ `stage-1/1a-deployments.md` | ✓ 2026-12-12 (1 key, full pool per deployment, all small fixes, drift detector now; router params → 1b) | ✓ | ✓ 169/0/1 out of 170 | pending evidence review |
+| 1a | ✓ `stage-1/1a-deployments.md` | ✓ 2026-12-12 (1 key, full pool per deployment, all small fixes, drift detector now; router params → 1b) | ✓ 9187003 | ✓ 169/0/1 out of 170 | ✓ approved 2026-12-12 |
+| 1b | ✓ `stage-1/1b-load-balancing.md` | pending review | — | — | — |
