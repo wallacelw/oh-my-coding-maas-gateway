@@ -100,4 +100,5 @@ the complete gate log reviewed, then the merge gate: merge `opencode-v2` →
 | 1b | ✓ `stage-1/1b-load-balancing.md` | ✓ 2026-12-12 (simple-shuffle; policy removed, cooldown 5, retries 2; no fallbacks; doc fixes) | ✓ 0951f1f | ✓ 168/0/1 out of 169 + burst re-test 8×200 | ✓ approved 2026-12-12 |
 | 1c | ✓ `stage-1/1c-ui-info.md` | ✓ 2026-12-12 (logo_url all 4; accept prefix text; document password gate) | ✓ 9a1c871 | ✓ 168/0/1 + visual verify 4× Huawei logo | ✓ approved 2026-12-12 |
 | 1d | ✓ `stage-1/1d-postgres.md` | ✓ 2026-12-12 (30d retention; slim+error-log package; pin 16.16-alpine3.25; reclaim + dump deleted) | ✓ 9952464 | ✓ DB 2628→485 MB; new rows 2.6 KB no model_map; 168/0/1 | ✓ approved 2026-12-12 |
-| 1e | ✓ `stage-1/1e-redis.md` | pending review | — | — | — |
+| 1e | ✓ `stage-1/1e-redis.md` | ✓ 2026-12-12 (no Redis; note added; no response caching) | ✓ 6193d4b | ✓ 168/0/1 (docs-only) | ✓ approved 2026-12-12 |
+| 1f | ✓ `stage-1/1f-features.md` | pending review | — | — | — |
