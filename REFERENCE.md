@@ -10,9 +10,7 @@ Reference documentation for both humans and agents. For the install procedure an
 
 ### Key Contract
 
-**Key configuration variables** (all live in `.env` unless noted —
-`OPENCODE_ENABLE_EXA` and `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS`
-are exported in `~/.bashrc`, and
+**Key configuration variables** (all live in `.env` unless noted;
 `LITELLM_DISABLE_NO_REDIS_WARNING` is fixed in `docker-compose.yml`):
 
 | Env var | Set by | Read by | Format | Rotate risk |
@@ -26,11 +24,9 @@ are exported in `~/.bashrc`, and
 | `DB_PASSWORD` | `01_env.sh` (auto or custom) | docker-compose, postgres | Random string | **High** — breaks DB auth if changed while the postgres volume exists (the volume keeps its first-init password; restore the old value or remove the volume — see Repair table. `--force` keeps it when the volume exists) |
 | `GRAFANA_ADMIN_PASSWORD` | `01_env.sh` (auto or custom) | docker-compose, `05_validate.sh`, `07_dashboard_shots.sh` | Random string | Low — changes dashboard login only |
 | `PROMETHEUS_RETENTION` | `01_env.sh` (default `30d`) | docker-compose, 05_validate.sh | Prometheus duration (`Nd`/`Nh`/`Nw`) | None — config value |
-| `HUAWEI_MAAS_ANTHROPIC_API_BASE` | `01_env.sh` (default `https://api-ap-southeast-1.modelarts-maas.com/anthropic`) | `02_litellm.sh` | URL | None — config value |
-| `HUAWEI_MAAS_API_BASE` | `01_env.sh` (default `https://api-ap-southeast-1.modelarts-maas.com/openai/v1`) | `02_litellm.sh` | URL | None — config value |
+| `HUAWEI_MAAS_ANTHROPIC_API_BASE` | `01_env.sh` (default `https://api-ap-southeast-1.modelarts-maas.com/anthropic`) | `01_env.sh`, `02_litellm.sh` | URL | None — config value |
+| `HUAWEI_MAAS_API_BASE` | `01_env.sh` (default `https://api-ap-southeast-1.modelarts-maas.com/openai/v1`) | `01_env.sh`, `02_litellm.sh` | URL | None — config value |
 | `BIND_ADDRESS` | `01_env.sh` (default `127.0.0.1`) | docker-compose | `127.0.0.1` or `0.0.0.0` | None — config value |
-| `OPENCODE_ENABLE_EXA` | `03a_opencode.sh` (default `1`) | `03a_opencode.sh`, opencode runtime | `1` or unset | None — feature flag |
-| `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS` | `03a_opencode.sh` (default `true`) | `03a_opencode.sh`, opencode runtime | `true` or unset | None — feature flag |
 | `LITELLM_UI_USERNAME` / `LITELLM_UI_PASSWORD` | User (one-time, via `/user/update`) | LiteLLM Admin UI login (DB-backed account; env-credential login disabled) | Email + strong password | Low — rotate via UI `/user/password/change` |
 | `LITELLM_DISABLE_NO_REDIS_WARNING` | `docker-compose.yml` (fixed `true`) | LiteLLM container | `true` or unset | None — suppresses no-Redis banner for single-worker setup |
 
@@ -57,10 +53,10 @@ are exported in `~/.bashrc`, and
   Tools               LiteLLM (:4000)                  Huawei MaaS
   ─────               ───────────────                  ────────────
 
-  opencode    ──→ /v1/chat/completions ──→ openai/ provider    ──→ /openai/v1/chat/completions
-  Codex CLI   ──→ /v1/responses        ──→ openai/ provider    ──→ /openai/v1/chat/completions
+  opencode    ──→ /v1/chat/completions ──→ huawei_maas/ provider    ──→ /openai/v1/chat/completions
+  Codex CLI   ──→ /v1/responses        ──→ huawei_maas/ provider    ──→ /openai/v1/chat/completions
   Claude Code ──→ /v1/messages         ──→ anthropic/ provider ──→ /anthropic/v1/messages
-  Pi agent    ──→ /v1/chat/completions ──→ openai/ provider    ──→ /openai/v1/chat/completions
+  Pi agent    ──→ /v1/chat/completions ──→ huawei_maas/ provider    ──→ /openai/v1/chat/completions
 
   opencode: 8 agents, 2 presets (LiteLLM-Default default)
   Codex CLI: Responses API bridged to Chat Completions by LiteLLM
@@ -120,7 +116,7 @@ are exported in `~/.bashrc`, and
 | — | `bootstrap.sh` | End-to-end orchestrator: selection → core prereqs → dispatch steps → summary. Use --tool=all\|litellm\|opencode\|codex\|claude\|pi (comma-separated for combos) |
 | 01 | `01_env.sh` | Generate `.env` with secrets + MaaS keys; configure git hooks |
 | 02 | `02_litellm.sh` | Emit `configs/litellm/config.yaml` inline from the `models.sh` catalog + `.env`, then deploy Docker Compose |
-| 03a | `03a_opencode.sh` | Install opencode + plugin + mint key + write config |
+| 03a | `03a_opencode.sh` | Install opencode v2 (via https://opencode.ai/v2/install, floor 2.3.0 — upgrades an older binary in place) + oh-my-opencode-slim plugin + mint key + write v2 config |
 | 03b | `03b_codex.sh` | Install Codex CLI + mint key + write config + model catalog |
 | 03c | `03c_claude_code.sh` | Install Claude Code CLI + mint key + write settings + disable VSCode ext |
 | 03d | `03d_pi.sh` | Install Pi agent + mint key + write models.json |
@@ -128,14 +124,14 @@ are exported in `~/.bashrc`, and
 | 05 | `05_validate.sh` | Validate all components incl. bundle registrations, section H (--litellm-only, --opencode-only, --codex-only, --claude-code-only, --pi-only for scoped checks; --skip-opencode, --skip-codex, --skip-claude-code, --skip-pi, --skip-bundles for partial runs) |
 | 06 | `06_backup.sh` | Dump LiteLLM PostgreSQL DB to `backups/` (chmod 600, pruned to newest 10) or restore a dump (--restore FILE stops LiteLLM, pipes into psql, restarts; --keep N, --dry-run, --yes). Maintenance — not run by bootstrap |
 | 07 | `07_dashboard_shots.sh` | Capture the rendered Grafana dashboard as PNG screenshots (full.png + band-NN.png) for vision-model review (--out=DIR, --dry-run). Requires python3 + playwright + chromium. Maintenance — not run by bootstrap |
-| — | `update.sh` | Check and update installed components (--check, --all, --dry-run). Shows the project version and a per-component current-vs-latest table. Groups into Coding Tools (opencode, slim, Codex, Claude Code, Pi, plus display-only bundle-pin drift rows for `rea-agents` and `@drawio/mcp` — never auto-updated, pins move via repo releases) and Infrastructure (LiteLLM, Grafana, Prometheus — active docker-method updates that bump the compose pin, pull, restart, and commit; PostgreSQL — pinned, display-only, never auto-updated). Does not touch keys or passwords; the slim and docker methods also bump pinned versions in tracked files (including the version references in these docs) and commit those changes |
+| — | `update.sh` | Check and update installed components (--check, --all, --dry-run). Shows the project version and a per-component current-vs-latest table. Groups into Coding Tools (opencode, slim, Codex, Claude Code, Pi, plus display-only bundle-pin drift rows for `rea-agents` and `@drawio/mcp` — never auto-updated, pins move via repo releases; opencode's version source is the npm package `@opencode/cli`, and an opencode update re-runs `03a_opencode.sh`, with opencode ordered before slim — a slim update refuses when opencode < 2.3.0 unless opencode is updated in the same run) and Infrastructure (LiteLLM, Grafana, Prometheus — active docker-method updates that bump the compose pin, pull, restart, and commit; PostgreSQL — pinned, display-only, never auto-updated). Does not touch keys or passwords; the slim and docker methods also bump pinned versions in tracked files (including the version references in these docs) and commit those changes |
 | — | `install-skill.sh` | Install any skill into all detected coding agents (--name=<name>, --source=<path-or-url>, --dry-run). Standalone utility, single SKILL.md only — not called by 04_skills_mcps.sh (which uses helpers/skills.sh directly, including directory bundles) |
 | — | `helpers/prereqs.sh` | Shared prerequisite installation helpers (prereq_ensure_apt/bun/npm/docker/node_mcp — pi-managed Node trees excluded; npm_install_global writable-prefix-or-sudo shared by 03b/03c/03d/04), sourced by bootstrap.sh and steps 01–05 |
 | — | `helpers/keys.sh` | Key resolution + virtual key minting (resolve_master_key, mint_or_reuse_key), MaaS key validation (validate_maas_key) |
 | — | `helpers/common.sh` | Shared utilities (logging, prompts, is_interactive, run_filtered, run_with_spinner, source_env, retry_curl, strip_jsonc, mask_key, backup_with_prune) |
 | — | `helpers/models.sh` | Model catalog (MODELS array, sourced by bootstrap.sh, 02_litellm.sh, 03d_pi.sh, 05_validate.sh). Also update `opencode.json.template` and `model_catalog.json` when adding models (the LiteLLM `config.yaml` is emitted inline from this catalog). Add to `REASONING_MODELS` if the model surfaces reasoning (`reasoning_effort` pass-through or thinking mode); add to `OFF_PEAK_PRICING` if it has off-peak pricing; add to `VISION_MODELS` if it accepts image input (set `modalities` to include `image` in `input` on its `opencode.json.template` entries). Update `configs/opencode/oh-my-opencode-slim.json.template` only if agents should use the new model. |
 | — | `helpers/skills.sh` | Companion skill install/uninstall helpers for each agent tool + directory-based bundle install (per-file drift detection) |
-| — | `helpers/mcp.sh` | Merge-safe MCP server registration per tool (opencode `.mcp`, codex `[mcp_servers.*]` sentinel blocks, claude/pi `.mcpServers`); register/unregister/verify |
+| — | `helpers/mcp.sh` | Merge-safe MCP server registration per tool (opencode `.mcp.servers`, codex `[mcp_servers.*]` sentinel blocks, claude/pi `.mcpServers`); register/unregister/verify |
 | — | `helpers/versions.sh` | Component version table for the bootstrap install summary (show_installed_versions) + bundle pins (REA_AGENTS_VERSION, DRAWIO_MCP_VERSION, NODE_MCP_MIN_VERSION) |
 | — | `helpers/grafana_shots.py` | Headless Grafana dashboard screenshot capture helper used by `07_dashboard_shots.sh` (playwright-based) |
 
@@ -144,12 +140,12 @@ are exported in `~/.bashrc`, and
 | Name | Input/Output | RPM | Cost (in/out per token) | Cache hit | Vision |
 |------|-------------|-----|------------------------|----------|--------|
 | `glm-5.3` | 1M/128K | 100 | $1.400 / $4.400 × 10⁻⁶ | $0.260 × 10⁻⁶ | — |
-| `deepseek-v4.1-flash-1017` | 1M/384K | 100 | $0.300 / $1.200 × 10⁻⁶ | $0.030 × 10⁻⁶ | ✓ |
+| `deepseek-v4.1-flash-1017` | 1M/384K | 100 | $0.300 / $1.200 × 10⁻⁶ | $0.006 × 10⁻⁶ | ✓ |
 
 **Pricing notes:**
-- Peak (Period 1: 08:00–20:59 GMT+8) and off-peak (Period 2: 21:00–07:59 GMT+8 = 13:00–00:00 UTC) are modeled via LiteLLM `off_peak_pricing` in `model_info` for deepseek-v4.1-flash-1017 (50% of peak). GLM-5.3 has flat pricing.
+- Pricing, context limits, capability flags, and off-peak rates come from LiteLLM's native `huawei_maas/` cost map for the OpenAI-format deployments. The Anthropic `claude-*` passthrough deployments carry the same values in a manual `model_info` block.
+- Peak (Period 1: 08:00–20:59 GMT+8) and off-peak (Period 2: 21:00–07:59 GMT+8 = 13:00–00:00 UTC) apply to deepseek-v4.1-flash-1017 at 50% of peak (peak cache-read `6e-9`, off-peak cache-read `3e-9`). GLM-5.3 has flat pricing (no time-based differential).
 - Cache hit pricing applies to both models.
-- Off-peak pricing applies to deepseek-v4.1-flash-1017 at 50% of peak. GLM-5.3 has flat pricing (no time-based differential).
 - Source: [Huawei MaaS pricing](https://support.huaweicloud.com/intl/en-us/price-maas/price-maas-0002.html)
 
 **Multimodal usage:** deepseek-v4.1-flash-1017 accepts image input (JPEG, PNG,
@@ -185,7 +181,7 @@ pinned in `helpers/versions.sh` (`REA_AGENTS_VERSION`, `DRAWIO_MCP_VERSION`,
 | **drawio** (`@drawio/mcp`) | Registered by `helpers/mcp.sh` with absolute Node + entry-script paths | `drawio` (vendored in `skills/drawio/`) | Diagramming: `.drawio` files, Mermaid/CSV import, editor links. |
 
 Per-tool registration targets: opencode `~/.config/opencode/opencode.json`
-(`.mcp`), codex `~/.codex/config.toml` (`[mcp_servers.*]`, sentinel-managed),
+(`.mcp.servers`), codex `~/.codex/config.toml` (`[mcp_servers.*]`, sentinel-managed),
 claude `~/.claude.json` (`.mcpServers`), pi `~/.pi/agent/mcp.json`
 (`.mcpServers`). Node ≥22.23.4 is ensured via NodeSource when either bundle
 runs (pi-managed Node trees are excluded from resolution — bundles never
@@ -226,6 +222,13 @@ egress paths:
 `configs/litellm/config.yaml` is generated by `02_litellm.sh` from `.env`.
 Never edit it directly — change `.env` and re-run `02_litellm.sh`.
 
+The file is written mode `644` (not `600`): the LiteLLM image (v1.111+) runs as
+non-root UID 65532 and must read the bind-mounted config. It holds no secrets —
+all keys use `os.environ/` indirection, injected via the compose `env_file`. No
+custom entrypoint script is shipped: the former wrapper's `sed` was a no-op since
+v1.97.0, and v1.113.1 moved the real entrypoint, so the image entrypoint runs
+directly.
+
 ### config.yaml Structure
 
 ```yaml
@@ -233,38 +236,37 @@ model_list:
   # ── OpenAI deployments (for opencode + Codex CLI) ──
   - model_name: glm-5.3                    # base name
     litellm_params:
-      model: openai/glm-5.3                # provider prefix
+      model: huawei_maas/glm-5.3           # native openai_like provider prefix
       api_base: os.environ/HUAWEI_MAAS_API_BASE
       api_key: os.environ/HUAWEI_MAAS_API_KEY_0
       use_chat_completions_api: true       # bridge Responses → Chat Completions
       tpm: 2000000
       rpm: 100
-    model_info:
+    # No model_info: the native huawei_maas/<model> cost-map entry supplies
+    # pricing, context limits, capability flags, and off-peak rates.
+
+  # ── Anthropic deployments (for Claude Code CLI) ──
+  - model_name: claude-glm-5.3             # claude- prefix
+    litellm_params:
+      model: anthropic/glm-5.3             # custom provider prefix
+      api_base: os.environ/HUAWEI_MAAS_ANTHROPIC_API_BASE
+      api_key: os.environ/HUAWEI_MAAS_API_KEY_0
+      tpm: 2000000
+      rpm: 100
+    model_info:                            # manual — LiteLLM has no anthropic/<model> cost map
       max_tokens: 1000000
       max_input_tokens: 1000000
       max_output_tokens: 128000
       input_cost_per_token: 0.0000014
       output_cost_per_token: 0.0000044
-      cache_read_input_token_cost: 0.00000026  # omitted when 0
-      # off_peak_pricing is omitted for glm-5.3 (flat pricing); the block
-      # is present only for models with off-peak rates (deepseek-v4.1-flash-1017)
+      cache_read_input_token_cost: 0.00000026
       mode: chat
       supports_function_calling: true
-      supports_prompt_caching: true        # false for models without cache support
-      supports_reasoning: true             # true only for REASONING_MODELS entries
-      supports_vision: false               # true only for VISION_MODELS entries
+      supports_prompt_caching: true
+      supports_reasoning: true
+      supports_vision: false
       description: "glm-5.3 on Huawei Cloud MaaS"
       organization: Huawei Cloud
-
-  # ── Anthropic deployments (for Claude Code CLI) ──
-  - model_name: claude-glm-5.3             # claude- prefix
-    litellm_params:
-      model: anthropic/glm-5.3             # provider prefix
-      api_base: os.environ/HUAWEI_MAAS_ANTHROPIC_API_BASE
-      api_key: os.environ/HUAWEI_MAAS_API_KEY_0
-      tpm: 2000000
-      rpm: 100
-    model_info: ...                        # identical model_info to the OpenAI deployment
 
 litellm_settings:
   num_retries: 3
@@ -300,9 +302,18 @@ general_settings:
 
 Two provider types, each pointing to a different Huawei MaaS endpoint:
 
+- **OpenAI format** — routes to LiteLLM's native `huawei_maas/` provider (the
+  `openai_like` registry). Its built-in cost map supplies pricing, context
+  limits, capability flags, and off-peak rates, so these deployments carry no
+  `model_info`. The upstream endpoint is `HUAWEI_MAAS_API_BASE`; requests
+  rotate across `HUAWEI_MAAS_API_KEY_0..N`.
+- **Anthropic format** — routes to the custom `anthropic/` provider, which
+  LiteLLM does not know, so each deployment carries manual `model_info`
+  (pricing, limits, capability flags, off-peak).
+
 | Provider | Prefix | MaaS Endpoint | Auth Header | Used by |
 |----------|--------|---------------|-------------|---------|
-| OpenAI | `openai/` | `/openai/v1/chat/completions` | `Authorization: Bearer` | opencode, Codex CLI |
+| OpenAI | `huawei_maas/` | `/openai/v1/chat/completions` | `Authorization: Bearer` | opencode, Codex CLI |
 | Anthropic | `anthropic/` | `/anthropic/v1/messages` | `x-api-key` | Claude Code CLI |
 
 ### Dual-Format Deployments
@@ -312,7 +323,7 @@ so all four tools can use the same underlying MaaS models:
 
 | Type | `model_name` | Provider model | Example |
 |------|------------|----------------|---------|
-| OpenAI | `{model}` | `openai/{model}` | `glm-5.3` → `openai/glm-5.3` |
+| OpenAI | `{model}` | `huawei_maas/{model}` | `glm-5.3` → `huawei_maas/glm-5.3` |
 | Anthropic | `claude-{model}` | `anthropic/{model}` | `claude-glm-5.3` → `anthropic/glm-5.3` |
 
 The `claude-` prefix on Anthropic `model_name` avoids routing conflicts.
@@ -358,7 +369,11 @@ add no client-visible delay.
 
 ### model_info
 
-Each deployment includes metadata for budget tracking and LiteLLM UI:
+Only the Anthropic-format (`claude-*`) passthrough deployments carry manual
+`model_info` — LiteLLM has no `anthropic/<model>` cost-map entry, so pricing,
+limits, capability flags, and off-peak rates must be declared. The
+OpenAI-format deployments use the native `huawei_maas/` cost map and emit no
+`model_info`. The fields below describe that manual block:
 
 | Field | Purpose |
 |-------|---------|
@@ -473,17 +488,18 @@ startup: `CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`.
 
 ## opencode
 
-**Connection:** opencode → `/v1/chat/completions` → `openai/` provider → `/openai/v1/chat/completions`
+**Connection:** opencode → `/v1/chat/completions` → `huawei_maas/` provider → `/openai/v1/chat/completions`
 
 opencode connects to LiteLLM via the OpenAI Chat Completions API. The
 `oh-my-opencode-slim` plugin (installed via `bunx`) configures 2 presets and
-agent→model mappings.
+agent→model mappings. opencode v2 (floor 2.3.0) dropped language servers, so
+the config carries no language-server key; MCP servers live under `mcp.servers`.
 
 ### Config Files
 
 | File | Purpose |
 |------|---------|
-| `~/.config/opencode/opencode.json` | Provider config (LiteLLM + Huawei-MaaS direct), API key, MCP servers (`.mcp` — REA, drawio) |
+| `~/.config/opencode/opencode.json` | Provider config (LiteLLM + Huawei-MaaS direct), API key, MCP servers (`.mcp.servers` — REA, drawio), `agents.<id>.disabled`, ordered `permissions` array, `websearch.provider` |
 | `~/.config/opencode/oh-my-opencode-slim.json` | Plugin config: presets, agents, council |
 
 The `LiteLLM` provider uses `@ai-sdk/openai-compatible` with
@@ -493,15 +509,15 @@ determines routing.
 
 ### Plugin: oh-my-opencode-slim
 
-`oh-my-opencode-slim` (v3.0.7) installed via `bunx`. Provides:
+`oh-my-opencode-slim` (v3.0.8) installed via `bunx oh-my-opencode-slim@3.0.8 install --no-tui`. The slim installer owns the `plugins` entry in `opencode.json` (the repo template carries no plugin pin). Provides:
 
 - **2 presets** — control routing (proxy vs direct) and model selection
 - **8 agents** — orchestrator, oracle, council, librarian, explorer, designer, fixer, observer
 - **Council** — 3 councillors running in parallel for consensus decisions
 - **Model chains** — the plugin supports primary + fallback chains per agent, but our config uses single-model assignments with client-side fallback disabled (`fallback.enabled: false`); agents always run on their configured model
 - **Image analysis** — pasting a screenshot auto-routes it to the observer agent for visual analysis (see Image Analysis Workflow below)
-- **Websearch** — opencode's built-in EXA-backed web search tool (no API key required). Enabled via `OPENCODE_ENABLE_EXA=1` (env) + `"permission": {"websearch": "allow"}` (config). Required for custom providers; automatic with the default OpenCode provider.
-- **Background orchestration** — slim v3's default workflow (background subagents, job board, wake scheduler). Requires `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true` on the opencode v1 host line; `03a_opencode.sh` persists it to `~/.bashrc`.
+- **Websearch** — zero-key search via tinyfish (`websearch: {provider: "tinyfish"}` in `opencode.json`), allowed by the ordered `permissions` array entry `{action: "websearch", resource: "*", effect: "allow"}`. A paid provider (exa/tavily/firecrawl/parallel) can be added later via its env var.
+- **Background orchestration** — native in opencode v2 (background subagents, job board, wake scheduler). No environment variable is needed; the old background-subagents export is gone (03a strips the two legacy opencode env exports from `~/.bashrc`).
 
 ### Presets
 
@@ -598,6 +614,7 @@ observer degrades to external OCR.
 
 ### Prerequisites
 
+- `curl` — downloads the opencode v2 binary (floor 2.3.0)
 - `bun` — for `bunx oh-my-opencode-slim install`
 - `jq` — for config parsing
 
@@ -605,7 +622,7 @@ observer degrades to external OCR.
 
 ## Codex CLI
 
-**Connection:** Codex CLI → `/v1/responses` → `openai/` provider (bridged to Chat Completions by LiteLLM) → `/openai/v1/chat/completions`
+**Connection:** Codex CLI → `/v1/responses` → `huawei_maas/` provider (bridged to Chat Completions by LiteLLM) → `/openai/v1/chat/completions`
 
 Codex CLI connects to LiteLLM via the OpenAI Responses API. LiteLLM bridges
 this to Chat Completions using `use_chat_completions_api: true`, then forwards
@@ -757,10 +774,10 @@ claude --bare --model claude-glm-5.3              # general purpose (default)
 
 ## Pi Agent
 
-**Connection:** Pi → `/v1/chat/completions` → `openai/` provider → `/openai/v1/chat/completions`
+**Connection:** Pi → `/v1/chat/completions` → `huawei_maas/` provider → `/openai/v1/chat/completions`
 
 Pi agent connects to LiteLLM via the OpenAI Chat Completions API. LiteLLM
-forwards to Huawei MaaS using the `openai/` provider prefix.
+forwards to Huawei MaaS using the `huawei_maas/` provider prefix.
 
 ### Config Files
 
@@ -807,6 +824,8 @@ Pi reads `models.json` on startup. The `providers.LiteLLM` block defines:
 | Claude Code `claude not found` | `npm install -g @anthropic-ai/claude-code` |
 | Claude Code 401 | Check `ANTHROPIC_API_KEY` in `~/.claude/settings.json` env block — must start with `sk-` |
 | Claude Code model rejected | Model name case-sensitive — use `claude-` prefixed names (e.g., `claude-glm-5.3`) |
+| opencode config invalid or wrong shape (v1-era flat MCP block, `permission` object, `agent.*.disable`) | Re-run `./scripts/03a_opencode.sh` — rewrites the v2 config and migrates legacy MCP entries |
+| `opencode < 2.3.0` (validation floor failure) | Re-run `./scripts/03a_opencode.sh` — upgrades the binary in place |
 
 ### Lifecycle
 
@@ -871,6 +890,10 @@ re-configuration after rotation.
 ./scripts/05_validate.sh
 ```
 
+Restart any running opencode session after rotation (exit with `/exit` or
+Ctrl+C, start fresh): a running session's subagent spawns carry the key
+captured at session start.
+
 **What changes:**
 - `LITELLM_MASTER_KEY` — new value, all old virtual keys stop working
 - `LITELLM_SALT_KEY` — new value, LiteLLM internal encryption rotated
@@ -895,6 +918,8 @@ re-configuration after rotation.
 |----------|------|------------|
 | opencode config | `~/.config/opencode/opencode.json` | `--tool=opencode` |
 | slim plugin config | `~/.config/opencode/oh-my-opencode-slim.json` | `--tool=opencode` |
+| opencode CLI/service state | `~/.config/opencode/cli.json`, `~/.config/opencode/service.json` | `--tool=opencode` |
+| opencode v2 runtime dirs | `~/.cache/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode` | `--tool=opencode` |
 | codex config | `~/.codex/config.toml` | `--tool=codex` |
 | codex model catalog | `~/.codex/model_catalog.json` | `--tool=codex` |
 | codex env | `~/.codex/.env` | `--tool=codex` |

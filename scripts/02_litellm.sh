@@ -112,6 +112,18 @@ if [ ! -f "$ENV_FILE" ]; then
 fi
 source_env "$PROJECT_DIR"
 
+# ── Fail fast on endpoint base vars ──
+# The emitted config references these via os.environ/ indirection; an unset
+# var deploys a config whose deployments resolve an empty base (the key
+# pre-flight below would still validate against the hardcoded fallback and
+# pass, masking the gap).
+for base_var in HUAWEI_MAAS_API_BASE HUAWEI_MAAS_ANTHROPIC_API_BASE; do
+  if [ -z "${!base_var:-}" ]; then
+    log_error "$base_var is not set. Add it to .env (run scripts/01_env.sh) — the LiteLLM config references it via os.environ/."
+    exit 1
+  fi
+done
+
 # ── Determine key count ──
 KEY_COUNT="${HUAWEI_MAAS_API_KEY_COUNT:-1}"
 if ! [[ "$KEY_COUNT" =~ ^[0-9]+$ ]]; then

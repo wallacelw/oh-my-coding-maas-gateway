@@ -81,7 +81,7 @@ Shared libraries sourced by the pipeline steps. Not run directly — except `gra
 | `common.sh` | all scripts | `is_interactive`, `source_env`, `retry_curl`, `strip_jsonc`, `mask_key`, `backup_with_prune`, logging (`log_step`, `log_desc`, `log_done`, `log_ok`, `log_info`, `log_warn`, `log_error`, `log_dim`), prompts (`prompt_yesno`, `prompt_input`, `prompt_password`), `run_filtered` (subprocess output filtering), `run_with_spinner` (long operations). |
 | `models.sh` | 02, 03d, 05, bootstrap | `MODELS` array + `MODEL_COUNT` + `OFF_PEAK_PRICING` array + `REASONING_MODELS` array + `VISION_MODELS` array — model catalog and time-based differential pricing sourced by bootstrap.sh, 02_litellm.sh, 03d_pi.sh, and 05_validate.sh. To add/remove a model: edit `models.sh` (the LiteLLM `config.yaml` is emitted inline from this catalog) plus `opencode.json.template` and `model_catalog.json`. Add to `REASONING_MODELS` if the model surfaces reasoning (`reasoning_effort` pass-through or thinking mode); add to `OFF_PEAK_PRICING` if it has off-peak pricing; add to `VISION_MODELS` if it accepts image input (set `modalities` to include `image` in `input` on its `opencode.json.template` entries). Update `configs/opencode/oh-my-opencode-slim.json.template` only if agents should use the new model. |
 | `skills.sh` | 04, 05, uninstall | Companion skill install/uninstall helpers for each agent tool (opencode, codex, pi, claude) + directory-based bundle install with per-file drift detection. |
-| `mcp.sh` | 04, 05, uninstall | Merge-safe MCP server registration per tool (opencode `.mcp`, codex `[mcp_servers.*]` sentinel blocks, claude/pi `.mcpServers`); register/unregister/verify; backup-before-write, compare-before-write. |
+| `mcp.sh` | 04, 05, uninstall | Merge-safe MCP server registration per tool (opencode `.mcp.servers`, codex `[mcp_servers.*]` sentinel blocks, claude/pi `.mcpServers`); register/unregister/verify; backup-before-write, compare-before-write. |
 | `versions.sh` | bootstrap, 02, 03d, 04, 05, update | `show_installed_versions` — component version table for the install summary; bundle pins (`REA_AGENTS_VERSION`, `DRAWIO_MCP_VERSION`, `NODE_MCP_MIN_VERSION`); shared `slim_version()` / `compose_image_tag()` getters. |
 | `grafana_shots.py` | 07 | Headless Playwright dashboard screenshot capture. |
 
@@ -153,14 +153,19 @@ nothing, and skips prereq installs and MaaS key validation).
 
 ### `03a_opencode.sh`
 
-Installs the opencode binary (via curl, output filtered with `run_filtered`),
-the oh-my-opencode-slim plugin (v3.0.7, via bunx — 2 presets, 8 agents, output
-filtered to suppress GitHub star prompts), mints a virtual key (alias
-"opencode"), and writes `~/.config/opencode/opencode.json` +
-`oh-my-opencode-slim.json`. Supports `--virtual-key=` and `--dry-run`.
-Also ensures `OPENCODE_ENABLE_EXA=1` (built-in websearch, EXA-backed, no
-API key required) and `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true`
-(slim v3 background orchestration) are set in `~/.bashrc`.
+Installs the opencode v2 binary from https://opencode.ai/v2/install (via curl,
+output filtered with `run_filtered`; floor `OPENCODE_MIN_VERSION` 2.3.0, derived
+from slim's `engines.opencode` — an older installed binary is upgraded in place),
+the oh-my-opencode-slim plugin (v3.0.8, via `bunx oh-my-opencode-slim@3.0.8
+install --no-tui` — 2 presets, 8 agents; the installer owns the `plugins` entry
+in `opencode.json`, and the repo template carries no plugin pin), mints a virtual
+key (alias "opencode"), and writes `~/.config/opencode/opencode.json` (v2 shape:
+`agents.<id>.disabled`, an ordered `permissions` array, `websearch.provider:
+"tinyfish"`, and MCP servers under `mcp.servers`) + `oh-my-opencode-slim.json`.
+Supports `--virtual-key=` and `--dry-run`. It also strips the two legacy opencode
+env exports (built-in websearch and background subagents) from `~/.bashrc` —
+both are gone in v2 (tinyfish is the zero-key websearch default; background
+subagents are native).
 
 ### `03b_codex.sh`
 
@@ -528,7 +533,11 @@ git pull
   `docker compose restart grafana`.
 
 After upgrade, restart opencode if it's running (exit with `/exit` or Ctrl+C,
-start fresh — plugin/preset changes are not hot-reloaded).
+start fresh — plugin/preset changes are not hot-reloaded). A v1→v2 opencode
+upgrade re-runs `./scripts/03a_opencode.sh`, which upgrades the binary in place
+and rewrites the v2 config; existing v1 sessions keep running until restarted.
+After a virtual-key rotation, also restart opencode — a running session's
+subagent spawns carry the key captured at session start.
 
 **Upgrade is complete when `05_validate.sh` exits 0.**
 
@@ -569,7 +578,7 @@ the script automatically pulls and restarts the affected service.
 
 | Flags | What it removes |
 |-------|-----------------|
-| `--tool=opencode` | opencode agent (binary, config, skills, bundle registrations, `.bashrc` entries) |
+| `--tool=opencode` | opencode agent (binary, config, CLI/service state, `~/.cache`/`~/.local/share`/`~/.local/state` opencode dirs, skills, bundle registrations, `.bashrc` entries) |
 | `--tool=opencode,codex` | Subset of agent configs |
 | `--tool=all` | All agent configs |
 | `--bundles` `--tool=<t\|all>` | Remove only REA/drawio bundle artifacts (MCP registrations + skills); binaries/configs intact. |
@@ -621,9 +630,10 @@ screenshot (Ctrl-V) to route it to the observer agent.
 
 If opencode was already running, exit it first (`/exit` or Ctrl+C).
 
-Websearch is enabled by default — the built-in EXA-backed tool requires no
-API key. The `"permission": {"websearch": "allow"}` entry in `opencode.json`
-and `OPENCODE_ENABLE_EXA=1` in the environment activate it for custom providers.
+Websearch is enabled by default — tinyfish is the zero-key provider
+(`websearch: {provider: "tinyfish"}` in `opencode.json`), allowed by the ordered
+`permissions` array entry `{action: "websearch", resource: "*", effect: "allow"}`.
+A paid provider (exa/tavily/firecrawl/parallel) can be added later via its env var.
 
 ### Using Codex CLI
 

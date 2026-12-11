@@ -40,12 +40,15 @@ cd /home/oh-my-coding-maas-gateway
 ```
 
 If installed elsewhere, locate the repo by finding the directory that
-contains `scripts/05_validate.sh`.
+contains `scripts/05_validate.sh`. This skill file is copied on its own when
+installed (install-skill.sh copies only SKILL.md); the `REFERENCE.md` and
+`INSTALLATION.md` links below point to those files in the repo root, not to
+siblings of the installed copy.
 
 ## Available Scripts
 
 Script names and the flags you need day-to-day. For the full per-script
-reference (purpose, domain, behavior), see [REFERENCE.md § Scripts](./REFERENCE.md#scripts).
+reference (purpose, domain, behavior), see [REFERENCE.md in the repo root — § Scripts](./REFERENCE.md#scripts).
 
 | Script | Key flags |
 |--------|-----------|
@@ -63,8 +66,9 @@ reference (purpose, domain, behavior), see [REFERENCE.md § Scripts](./REFERENCE
 ## Services
 
 Service URLs, auth, and endpoints are catalogued in
-[REFERENCE.md § Endpoints](./REFERENCE.md#endpoints); observability services
-are in [§ Observability](./REFERENCE.md#observability).
+[REFERENCE.md in the repo root — § Endpoints](./REFERENCE.md#endpoints);
+observability services are in
+[the same file — § Observability](./REFERENCE.md#observability).
 
 ---
 
@@ -93,15 +97,17 @@ and offer to run it. WARN messages are advisory only.
 Run the same one-liner as install — bootstrap detects the existing install,
 pulls updates, and re-runs idempotently (secrets and data preserved). Restart
 any running coding tools afterward; if Grafana looks stale, run
-`docker compose restart grafana`. See [INSTALLATION.md § Upgrade](./INSTALLATION.md#upgrade)
-for the full procedure and [§ Updating coding tools](./INSTALLATION.md#updating-coding-tools)
+`docker compose restart grafana`. See
+[INSTALLATION.md in the repo root — § Upgrade](./INSTALLATION.md#upgrade)
+for the full procedure and
+[the same file — § Updating coding tools](./INSTALLATION.md#updating-coding-tools)
 for `./scripts/update.sh` (individual component checks and updates).
 
 ## Option 4: Uninstall
 
 `./scripts/uninstall.sh` removes all or part of the installation. Preview with
 `--all --dry-run`, remove one agent with `--tool=<t>`, remove everything with
-`--all`. See [INSTALLATION.md § Uninstall](./INSTALLATION.md#uninstall) for all
+`--all`. See [INSTALLATION.md in the repo root — § Uninstall](./INSTALLATION.md#uninstall) for all
 flags.
 
 ## Option 5: Install Skill
@@ -357,10 +363,11 @@ container may have loaded a config without `off_peak_pricing` blocks — check
 | Need to preserve spend history before a reset | `./scripts/06_backup.sh` first — then `docker compose down -v` is safe |
 | `git pull` conflicts on upgrade | `git stash && git pull && git stash pop` |
 | Coding tool outdated version | `./scripts/update.sh --check` to see available updates, then `./scripts/update.sh` to update |
-| Background orchestration env var missing from `~/.bashrc` (validation fails on it) | `./scripts/03a_opencode.sh` (re-persists `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true`) |
+| opencode config invalid or wrong shape (v1-era flat MCP block, `permission` object, `agent.*.disable`) | `./scripts/03a_opencode.sh` (rewrites the v2 config and migrates legacy MCP entries) |
+| `opencode < 2.3.0` (validation floor failure) | `./scripts/03a_opencode.sh` (upgrades the binary in place) |
 | Stale models in tool configs after a catalog change | `./scripts/03a_opencode.sh && ./scripts/03d_pi.sh` to regenerate configs from current catalog |
 
 ## Remote Access
 
-All ports bind to `127.0.0.1` by default. See [REFERENCE.md § Remote Access](./REFERENCE.md#remote-access)
+All ports bind to `127.0.0.1` by default. See [REFERENCE.md in the repo root — § Remote Access](./REFERENCE.md#remote-access)
 for SSH port forwarding and binding to all interfaces.

@@ -108,7 +108,7 @@ check_components() {
   # 1. opencode (v2 channel — npm registry @opencode/cli is the version source;
   # the GitHub sst/opencode release feed tracks the v1 line and must not be used)
   name="opencode"
-  cur=$(opencode --version 2>/dev/null || echo "")
+  cur=$(opencode --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || echo "")
   new=$(strip_v "$(npm_latest @opencode/cli)")
   method="curl:https://opencode.ai/v2/install"
   _store_component "$name" "$cur" "$new" "$method" "tool"
@@ -469,6 +469,9 @@ update_component() {
           return 1
         fi
         hash -r 2>/dev/null || true
+        # The installer drops binaries into ~/.opencode/bin; make sure the
+        # re-apply below (and this shell) resolve the new binary (mirrors 03a).
+        [ "$name" = "opencode" ] && [ -d "$HOME/.opencode/bin" ] && export PATH="$HOME/.opencode/bin:$PATH"
         log_ok "$name updated"
         # Binary upgrades change the on-disk layout/version; re-run 03a so the
         # config migration (v2 mcp.servers shape, permissions, template regen)
@@ -498,13 +501,13 @@ update_component() {
       # BEFORE slim (see main flow) so the binary upgrade lifts the version first.
       local _oc_min="${OPENCODE_MIN_VERSION:-2.3.0}"
       local _oc_ver
-      _oc_ver=$(opencode --version 2>/dev/null | sed 's/^v//' | tr -d '[:space:]' || true)
+      _oc_ver=$(opencode --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
       if [ "$OPENCODE_UPDATE_SELECTED" != true ] && ! version_ge "${_oc_ver:-0}" "$_oc_min"; then
         log_error "Cannot update oh-my-opencode-slim: update opencode first — slim ${new_ver} requires OpenCode >= ${_oc_min} (installed: ${_oc_ver:-none})"
         return 1
       fi
       # Update slim plugin
-      run_filtered "slim" bunx "oh-my-opencode-slim@latest" install --no-tui --companion=no --background-subagents=yes \
+      run_filtered "slim" bunx "oh-my-opencode-slim@latest" install --no-tui \
         || { log_error "oh-my-opencode-slim update failed"; return 1; }
       # Update SLIM_VERSION in 03a_opencode.sh (repo file mutation)
       log_warn "Updating SLIM_VERSION in tracked file scripts/03a_opencode.sh"
@@ -513,17 +516,15 @@ update_component() {
       # Also update $schema pin in slim template to prevent repo drift
       sed -i "s|oh-my-opencode-slim@[0-9.]*|oh-my-opencode-slim@${new_ver}|" \
         "$PROJECT_DIR/configs/opencode/oh-my-opencode-slim.json.template"
-      # And the plugin spec pin in opencode.json.template so opencode
-      # resolves the exact version at runtime, not its package cache
-      sed -i "s|oh-my-opencode-slim@[0-9.]*|oh-my-opencode-slim@${new_ver}|" \
-        "$PROJECT_DIR/configs/opencode/opencode.json.template"
+      # (No opencode.json.template pin anymore — slim's installer owns the
+      # live plugins entry; the template carries no plugin spec.)
       # Keep doc version references in sync (INSTALLATION.md 03a section,
       # REFERENCE.md plugin section) so pins and docs don't drift
       sed -i 's|oh-my-opencode-slim plugin (v\?[0-9]\+\.[0-9]\+\.[0-9]\+|oh-my-opencode-slim plugin (v'"${new_ver}"'|' \
         "$PROJECT_DIR/INSTALLATION.md"
       sed -i 's|`oh-my-opencode-slim` (v\?[0-9]\+\.[0-9]\+\.[0-9]\+|`oh-my-opencode-slim` (v'"${new_ver}"'|' \
         "$PROJECT_DIR/REFERENCE.md"
-      git -C "$PROJECT_DIR" commit --only scripts/03a_opencode.sh configs/opencode/oh-my-opencode-slim.json.template configs/opencode/opencode.json.template INSTALLATION.md REFERENCE.md \
+      git -C "$PROJECT_DIR" commit --only scripts/03a_opencode.sh configs/opencode/oh-my-opencode-slim.json.template INSTALLATION.md REFERENCE.md \
         -m "Bump SLIM_VERSION to $new_ver" --quiet 2>/dev/null \
         || log_warn "Commit failed for slim version bump"
       # Re-apply opencode configs from repo templates. The slim installer

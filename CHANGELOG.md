@@ -5,6 +5,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1] - 2026-12-11
+
+### Fixed — oracle review round (P3 + P4 gates) and docs sync
+
+- **update.sh:** the slim update path was doubly broken — it still passed
+  slim 3.0.8's removed installer flags (`--companion=no
+  --background-subagents=yes`, which hard-fail the install) and its floor
+  guard misparsed `opencode v2.5.1` as `opencodev2.5.1` (never passing);
+  the opencode version row showed a perpetual "update available" for the
+  same reason. All three now extract the semver (`grep -oE`) like 03a.
+  Also removed the stale plugin-pin sed on the (pin-less) opencode.json
+  template, and the curl update path now exports `~/.opencode/bin` before
+  re-running 03a.
+- **02_litellm.sh / 05_validate.sh:** fail fast when
+  `HUAWEI_MAAS_API_BASE` / `HUAWEI_MAAS_ANTHROPIC_API_BASE` are unset (the
+  config references them via `os.environ/`; the key pre-flight's fallback
+  previously masked the gap) + two new A1 checks for the same.
+- **keys.sh:** the collision-path delete is now exit-code checked (a failed
+  delete retries instead of losing the self-heal), and the final mint
+  failure logs a truncated response instead of a generic hint; the
+  unreachable `Response:` line no longer risks printing a minted key.
+- **uninstall.sh:** restored a prompted `~/.bun` removal (the pipeline
+  still installs bun for slim's `bunx`; the footprint summary is honest
+  again).
+- **03a_opencode.sh:** uses `version_ge` from common.sh (was a local
+  duplicate), the migration jq guards a non-object `.mcp.servers` instead
+  of silently dropping legacy entries, and a dead dry-run branch is gone.
+- **Docs synced to the v2 + MaaS-native reality** (+188 lines across
+  INSTALLATION/REFERENCE/SKILL/README): v2 install channel and floor,
+  slim 3.0.8, the v2 config shape (`agents.disabled`, `permissions` array,
+  `websearch.provider: tinyfish`, `mcp.servers`), native `huawei_maas/`
+  upstreams with the corrected cache-read pricing, config.yaml 644
+  rationale, no custom entrypoint, restart-after-key-rotation note, and
+  the v2 uninstall footprint. SKILL.md links now say "in the repo root"
+  (the installed copy is standalone).
+
 ## [2.1.0] - 2026-12-11
 
 ### Changed — native Huawei MaaS provider + LiteLLM v1.113.1

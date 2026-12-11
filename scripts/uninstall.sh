@@ -336,6 +336,18 @@ if [ "$REMOVE_OPENCODE" = true ]; then
     log_dim "  Would remove: $HOME/.config/opencode/node_modules/ (plugin deps — prompted)"
   else
     [ -d "$HOME/.opencode" ] && rm -rf "$HOME/.opencode" && log_ok "Removed binary: $HOME/.opencode/"
+    # Bun runtime: installed by the pipeline (03a prereq) for slim's bunx.
+    # Prompted like node_modules — it may serve other bun projects.
+    if [ -d "$HOME/.bun" ]; then
+      if [ "${AUTO_YES:-false}" = true ]; then
+        rm -rf "$HOME/.bun"
+        log_ok "Removed bun runtime: $HOME/.bun/"
+      elif is_interactive && prompt_yesno "Remove bun runtime (~/.bun)? (installed for slim's bunx — may be used by other projects)" n; then
+        rm -rf "$HOME/.bun" && log_ok "Removed bun runtime: $HOME/.bun/"
+      else
+        log_dim "Keeping bun runtime: $HOME/.bun/ (no other opencode component uses it)"
+      fi
+    fi
     if [ -d "$HOME/.config/opencode/node_modules" ]; then
       if [ "${AUTO_YES:-false}" = true ]; then
         rm -rf "$HOME/.config/opencode/node_modules"

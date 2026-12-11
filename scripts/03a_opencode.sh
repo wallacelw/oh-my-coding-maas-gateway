@@ -79,8 +79,8 @@ fi
 # binary variant and adds ~/.opencode/bin to PATH.
 log_info "Checking opencode version..."
 
-# version_ge A B → succeeds when A >= B (both dotted numeric versions).
-version_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]; }
+# version floor comparison uses version_ge from helpers/common.sh (sourced
+# above), which also tolerates v-prefixed versions.
 
 OPENCODE_VER=""
 if command -v opencode &>/dev/null; then
@@ -247,7 +247,7 @@ if [ -f "$OPENCODE_CONFIG" ]; then
   # Existing v2 servers + any legacy v1 entries (migrated to the v2 shape).
   EXISTING_SERVERS=$(printf '%s' "$EXISTING_CLEAN" | jq -c '
     (if ((.mcp // {}) | type) == "object" then (.mcp // {}) else {} end) as $m
-    | ($m.servers // {}) as $v2
+    | (if (($m.servers // null) | type) == "object" then $m.servers else {} end) as $v2
     | ($m | del(.servers)
         | with_entries(.value = (
             if (.value | type) == "object" and (.value | has("enabled"))
@@ -313,8 +313,6 @@ fi
 
 if [ "$INSTALLED_SLIM" = "$SLIM_VERSION" ]; then
   log_ok "Plugin v${SLIM_VERSION} already installed — skipping"
-elif [ "$DRY_RUN" = true ]; then
-  log_info "Would run: bunx oh-my-opencode-slim@${SLIM_VERSION} install --no-tui"
 else
   run_filtered "slim" bunx "oh-my-opencode-slim@${SLIM_VERSION}" install --no-tui
   log_ok "Plugin installed."

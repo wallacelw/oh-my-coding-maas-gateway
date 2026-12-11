@@ -252,6 +252,17 @@ if [ "$RUN_LITELLM" = true ]; then
       fi
     done
 
+    # H2b: Endpoint base vars present (referenced via os.environ/ in config.yaml;
+    # an unset var deploys deployments with an empty base)
+    for base_var in HUAWEI_MAAS_API_BASE HUAWEI_MAAS_ANTHROPIC_API_BASE; do
+      VAL="${!base_var:-}"
+      if [ -z "$VAL" ]; then
+        fail "$base_var is not set in .env (referenced by config.yaml)"
+      else
+        pass "$base_var is set"
+      fi
+    done
+
     # L3: LITELLM_SALT_KEY strength
     if [ -n "${LITELLM_SALT_KEY:-}" ]; then
       if [ ${#LITELLM_SALT_KEY} -ge 32 ]; then
@@ -505,10 +516,10 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
       fail "supports_vision: false count: $VISION_FALSE_COUNT (expected $EXPECTED_VISION_FALSE)"
     fi
 
-    # Off-peak pricing only on OFF_PEAK_PRICING models (both formats, all keys)
-    # Verify each expected model has at least one off_peak_pricing block per format.
-    # Pattern matches both OpenAI (deepseek-v4.1-flash-1017) and Anthropic (claude-deepseek-v4.1-flash-1017) variants;
-    # only the Anthropic deployments carry the manual block (native cost map covers the OpenAI side).
+    # Off-peak pricing only on OFF_PEAK_PRICING models (Anthropic format only)
+    # Verify each expected model has at least one off_peak_pricing block per key.
+    # Only the Anthropic deployments carry the manual block — the native cost
+    # map covers the OpenAI side (claude-* names are custom, so they need it).
     for off_peak_entry in "${OFF_PEAK_PRICING[@]}"; do
       off_peak_model="${off_peak_entry%%|*}"
       OFF_PEAK_FOR_MODEL=$(grep -A 20 "model_name: \\(claude-\\)\\?$off_peak_model" "$CONFIG_FILE" 2>/dev/null | grep -c 'off_peak_pricing:' || true); OFF_PEAK_FOR_MODEL=${OFF_PEAK_FOR_MODEL:-0}

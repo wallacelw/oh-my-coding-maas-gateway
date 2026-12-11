@@ -185,13 +185,18 @@ CURLCFG
       log_info "Alias '$alias' already exists — replacing its key." >&2
       local delete_body
       delete_body=$(jq -nc --arg id "$existing_key_id" '{keys: [$id]}')
+      local collision_delete_rc=0
       curl -s -m 10 -X POST "$litellm_url/key/delete" \
         --config - \
         -H "Content-Type: application/json" \
-        -d "$delete_body" &>/dev/null <<CURLCFG
+        -d "$delete_body" &>/dev/null <<CURLCFG && collision_delete_rc=0 || collision_delete_rc=$?
 header = "Authorization: Bearer $LITELLM_MASTER_KEY"
 CURLCFG
-      existing_key_id=""
+      if [ "$collision_delete_rc" -ne 0 ]; then
+        log_warn "Failed to delete the existing '$alias' key (rc=$collision_delete_rc) — retrying the mint." >&2
+      else
+        existing_key_id=""
+      fi
       continue
     fi
     if [ "$attempt" -lt $max_attempts ]; then
@@ -201,6 +206,7 @@ CURLCFG
     else
       log_error "Failed to mint virtual key after $max_attempts attempts."
       log_dim "Check that LiteLLM is healthy and LITELLM_MASTER_KEY is correct." >&2
+      log_dim "Last response: $(printf '%s' "$response" | head -c 200)" >&2
       return 1
     fi
   done
@@ -226,7 +232,7 @@ CURLCFG
   key=$(echo "$response" | jq -r '.key')
   if [ -z "$key" ] || [ "$key" = "null" ]; then
     log_error "Failed to mint virtual key."
-    log_dim "Response: $response" >&2
+    log_dim "Response: $(printf '%s' "$response" | jq -r 'if .key then "unexpected shape (key present)" else . end' | head -c 200)" >&2
     return 1
   fi
 
