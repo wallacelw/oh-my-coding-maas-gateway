@@ -14,12 +14,36 @@
       "models": {
         "glm-5.3": {
           "name": "glm-5.3",
-          "limit": { "context": 1000000, "input": 1000000, "output": 128000 }
+          "limit": {
+            "context": 1000000,
+            "input": 1000000,
+            "output": 128000
+          },
+          "modalities": {
+            "input": [
+              "text"
+            ],
+            "output": [
+              "text"
+            ]
+          }
         },
         "deepseek-v4.1-flash-1017": {
           "name": "deepseek-v4.1-flash-1017",
-          "modalities": { "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 1000000, "input": 1000000, "output": 384000 }
+          "modalities": {
+            "input": [
+              "text",
+              "image"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "limit": {
+            "context": 1000000,
+            "input": 1000000,
+            "output": 384000
+          }
         }
       }
     },
@@ -33,12 +57,36 @@
       "models": {
         "glm-5.3": {
           "name": "glm-5.3",
-          "limit": { "context": 1000000, "input": 1000000, "output": 128000 }
+          "limit": {
+            "context": 1000000,
+            "input": 1000000,
+            "output": 128000
+          },
+          "modalities": {
+            "input": [
+              "text"
+            ],
+            "output": [
+              "text"
+            ]
+          }
         },
         "deepseek-v4.1-flash-1017": {
           "name": "deepseek-v4.1-flash-1017",
-          "modalities": { "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 1000000, "input": 1000000, "output": 384000 }
+          "modalities": {
+            "input": [
+              "text",
+              "image"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "limit": {
+            "context": 1000000,
+            "input": 1000000,
+            "output": 384000
+          }
         }
       }
     }
@@ -47,10 +95,21 @@
     "provider": "tinyfish"
   },
   "agents": {
-    "explore": { "disabled": true },
-    "general": { "disabled": true }
+    "explore": {
+      "disabled": true
+    },
+    "general": {
+      "disabled": true
+    }
   },
   "permissions": [
-    { "action": "websearch", "resource": "*", "effect": "allow" }
-  ]
+    {
+      "action": "websearch",
+      "resource": "*",
+      "effect": "allow"
+    }
+  ],
+  "experimental": {
+    "subagent_depth": 2
+  }
 }

@@ -1,6 +1,6 @@
 # Stage 3a — opencode + slim (dossier)
 
-Status: **FOR REVIEW — revised after deep-dive** — gate 3a
+Status: **IMPLEMENTED — awaiting evidence gate** (decisions 2026-12-15)
 Built: 2026-12-15 · branch `opencode-v2` @ `61ced71` (VERSION 2.3.0)
 
 ## Evidence base
@@ -127,3 +127,41 @@ doctor clean; `./scripts/05_validate.sh --skip-codex` full pass.
    Council watch-item and #1991/plugin-skew noted)?
 2. **3a-2**: apply the host-side image fix (glm modalities +
    subagent_depth + explicit image_routing)?
+
+## 5. Gate decisions & implementation record (2026-12-15)
+
+**Decisions (user):** slim 3.0.9 approved; the host-side image fix
+approved; websearch stays tinyfish; the lsp/wording/SKILL bundle
+already applied (`61ced71`).
+
+**Implemented:**
+
+- `03a_opencode.sh`: SLIM_VERSION 3.0.8 → **3.0.9**; the slim
+  template `$schema` bumped; `image_routing: "auto"` set explicitly.
+- `opencode.json.template`: `modalities: {input: ["text"], output:
+  ["text"]}` on glm-5.3 (both providers); `experimental:
+  {subagent_depth: 2}`.
+- **Config debt surfaced by the 3.0.9 doctor and cleaned**: the
+  retired `backgroundJobs.maxSessionsPerAgent` key removed; the
+  legacy-shape `explorer.mcps: []` entries removed (3.0.9 ignores
+  them — its intended default `[context7, gh_grep]` now applies to
+  the explorer agent; verified in `DEFAULT_AGENT_MCPS`). The doctor
+  runs clean post-fix.
+- Live: plugin @3.0.9 active; the live configs carry every change
+  (glm modalities, subagent_depth 2, lsp true, image_routing auto).
+
+**Validation evidence (2026-12-15):**
+
+- `slim doctor` clean (no warnings post config-debt cleanup);
+  `[user]` and `[preset]` both ✓.
+- Live config verification: plugin `oh-my-opencode-slim@3.0.9`;
+  glm-5.3 `modalities.input: ["text"]` (both providers);
+  `experimental.subagent_depth: 2`; `lsp: true`; `image_routing:
+  "auto"`.
+- The capability flip (glm → `['text']`) was empirically proven on
+  an isolated 2.5.1 server with exactly this config change (the
+  deep-dive's test matrix); the running session predates the change
+  — new sessions load the new config.
+- `./scripts/05_validate.sh --skip-codex` → **168 passed, 0 failed,
+  2 warnings out of 170** (the known rea BYO note + a transient
+  health-probe 81111 — the 2b-documented pattern).

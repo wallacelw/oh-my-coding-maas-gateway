@@ -28,7 +28,7 @@ OPENCODE_CONFIG="$OPENCODE_DIR/opencode.json"
 # command; slim's own installer owns the `plugins` entry it writes into
 # opencode.json (the v2 template carries no plugin pin), so SLIM_VERSION is
 # the only value that matters.
-SLIM_VERSION="3.0.8"
+SLIM_VERSION="3.0.9"
 OPENCODE_INSTALL_URL="https://opencode.ai/v2/install"
 CURL_TIMEOUT=15
 

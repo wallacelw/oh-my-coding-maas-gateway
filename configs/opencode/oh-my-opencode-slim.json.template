@@ -1,27 +1,158 @@
 {
-  "$schema": "https://unpkg.com/oh-my-opencode-slim@3.0.8/oh-my-opencode-slim.schema.json",
+  "$schema": "https://unpkg.com/oh-my-opencode-slim@3.0.9/oh-my-opencode-slim.schema.json",
   "preset": "LiteLLM-Default",
   "disabled_agents": [],
+  "image_routing": "auto",
   "presets": {
     "LiteLLM-Default": {
-      "orchestrator": { "model": ["LiteLLM/glm-5.3"], "variant": "high", "skills": ["*"], "mcps": ["*", "!context7"] },
-      "oracle":       { "model": ["LiteLLM/glm-5.3"], "variant": "high", "skills": ["simplify"], "mcps": [] },
-      "council":      { "model": ["LiteLLM/deepseek-v4.1-flash-1017"], "variant": "high", "skills": [], "mcps": [] },
-      "librarian":    { "model": ["LiteLLM/deepseek-v4.1-flash-1017"], "variant": "low", "skills": [], "mcps": ["context7", "gh_grep"] },
-      "explorer":     { "model": ["LiteLLM/deepseek-v4.1-flash-1017"], "variant": "low", "skills": [], "mcps": [] },
-      "designer":     { "model": ["LiteLLM/deepseek-v4.1-flash-1017"], "variant": "low", "skills": [], "mcps": [] },
-      "fixer":        { "model": ["LiteLLM/deepseek-v4.1-flash-1017"], "variant": "high", "skills": [], "mcps": [] },
-      "observer":     { "model": ["LiteLLM/deepseek-v4.1-flash-1017"], "variant": "low", "skills": [], "mcps": [] }
+      "orchestrator": {
+        "model": [
+          "LiteLLM/glm-5.3"
+        ],
+        "variant": "high",
+        "skills": [
+          "*"
+        ],
+        "mcps": [
+          "*",
+          "!context7"
+        ]
+      },
+      "oracle": {
+        "model": [
+          "LiteLLM/glm-5.3"
+        ],
+        "variant": "high",
+        "skills": [
+          "simplify"
+        ],
+        "mcps": []
+      },
+      "council": {
+        "model": [
+          "LiteLLM/deepseek-v4.1-flash-1017"
+        ],
+        "variant": "high",
+        "skills": [],
+        "mcps": []
+      },
+      "librarian": {
+        "model": [
+          "LiteLLM/deepseek-v4.1-flash-1017"
+        ],
+        "variant": "low",
+        "skills": [],
+        "mcps": [
+          "context7",
+          "gh_grep"
+        ]
+      },
+      "explorer": {
+        "model": [
+          "LiteLLM/deepseek-v4.1-flash-1017"
+        ],
+        "variant": "low",
+        "skills": []
+      },
+      "designer": {
+        "model": [
+          "LiteLLM/deepseek-v4.1-flash-1017"
+        ],
+        "variant": "low",
+        "skills": [],
+        "mcps": []
+      },
+      "fixer": {
+        "model": [
+          "LiteLLM/deepseek-v4.1-flash-1017"
+        ],
+        "variant": "high",
+        "skills": [],
+        "mcps": []
+      },
+      "observer": {
+        "model": [
+          "LiteLLM/deepseek-v4.1-flash-1017"
+        ],
+        "variant": "low",
+        "skills": [],
+        "mcps": []
+      }
     },
     "Huawei-MaaS-Default": {
-      "orchestrator": { "model": ["Huawei-MaaS/glm-5.3"], "variant": "high", "skills": ["*"], "mcps": ["*", "!context7"] },
-      "oracle":       { "model": ["Huawei-MaaS/glm-5.3"], "variant": "high", "skills": ["simplify"], "mcps": [] },
-      "council":      { "model": ["Huawei-MaaS/deepseek-v4.1-flash-1017"], "variant": "high", "skills": [], "mcps": [] },
-      "librarian":    { "model": ["Huawei-MaaS/deepseek-v4.1-flash-1017"], "variant": "low", "skills": [], "mcps": ["context7", "gh_grep"] },
-      "explorer":     { "model": ["Huawei-MaaS/deepseek-v4.1-flash-1017"], "variant": "low", "skills": [], "mcps": [] },
-      "designer":     { "model": ["Huawei-MaaS/deepseek-v4.1-flash-1017"], "variant": "low", "skills": [], "mcps": [] },
-      "fixer":        { "model": ["Huawei-MaaS/deepseek-v4.1-flash-1017"], "variant": "high", "skills": [], "mcps": [] },
-      "observer":     { "model": ["Huawei-MaaS/deepseek-v4.1-flash-1017"], "variant": "low", "skills": [], "mcps": [] }
+      "orchestrator": {
+        "model": [
+          "Huawei-MaaS/glm-5.3"
+        ],
+        "variant": "high",
+        "skills": [
+          "*"
+        ],
+        "mcps": [
+          "*",
+          "!context7"
+        ]
+      },
+      "oracle": {
+        "model": [
+          "Huawei-MaaS/glm-5.3"
+        ],
+        "variant": "high",
+        "skills": [
+          "simplify"
+        ],
+        "mcps": []
+      },
+      "council": {
+        "model": [
+          "Huawei-MaaS/deepseek-v4.1-flash-1017"
+        ],
+        "variant": "high",
+        "skills": [],
+        "mcps": []
+      },
+      "librarian": {
+        "model": [
+          "Huawei-MaaS/deepseek-v4.1-flash-1017"
+        ],
+        "variant": "low",
+        "skills": [],
+        "mcps": [
+          "context7",
+          "gh_grep"
+        ]
+      },
+      "explorer": {
+        "model": [
+          "Huawei-MaaS/deepseek-v4.1-flash-1017"
+        ],
+        "variant": "low",
+        "skills": []
+      },
+      "designer": {
+        "model": [
+          "Huawei-MaaS/deepseek-v4.1-flash-1017"
+        ],
+        "variant": "low",
+        "skills": [],
+        "mcps": []
+      },
+      "fixer": {
+        "model": [
+          "Huawei-MaaS/deepseek-v4.1-flash-1017"
+        ],
+        "variant": "high",
+        "skills": [],
+        "mcps": []
+      },
+      "observer": {
+        "model": [
+          "Huawei-MaaS/deepseek-v4.1-flash-1017"
+        ],
+        "variant": "low",
+        "skills": [],
+        "mcps": []
+      }
     }
   },
   "fallback": {
@@ -31,9 +162,27 @@
   "council": {
     "presets": {
       "default": {
-        "alpha": { "model": ["LiteLLM/glm-5.3"], "variant": "high", "prompt": "Focus on deep reasoning, logical correctness, and identifying subtle bugs or edge cases." },
-        "beta":  { "model": ["LiteLLM/glm-5.3"], "variant": "high", "prompt": "Focus on architecture, maintainability, trade-offs, and long-term implications." },
-        "gamma": { "model": ["LiteLLM/deepseek-v4.1-flash-1017"], "variant": "high", "prompt": "Focus on practical implementation, cost-efficiency, and concrete verification steps." }
+        "alpha": {
+          "model": [
+            "LiteLLM/glm-5.3"
+          ],
+          "variant": "high",
+          "prompt": "Focus on deep reasoning, logical correctness, and identifying subtle bugs or edge cases."
+        },
+        "beta": {
+          "model": [
+            "LiteLLM/glm-5.3"
+          ],
+          "variant": "high",
+          "prompt": "Focus on architecture, maintainability, trade-offs, and long-term implications."
+        },
+        "gamma": {
+          "model": [
+            "LiteLLM/deepseek-v4.1-flash-1017"
+          ],
+          "variant": "high",
+          "prompt": "Focus on practical implementation, cost-efficiency, and concrete verification steps."
+        }
       }
     },
     "default_preset": "default"
@@ -42,9 +191,6 @@
     "type": "auto",
     "layout": "main-vertical",
     "main_pane_size": 60
-  },
-  "backgroundJobs": {
-    "maxSessionsPerAgent": 2
   },
   "companion": {
     "enabled": false,
