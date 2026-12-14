@@ -1,123 +1,129 @@
 # Stage 3a — opencode + slim (dossier)
 
-Status: **FOR REVIEW** — gate 3a
-Built: 2026-12-15 · branch `opencode-v2` @ `e8d6a6c` (VERSION 2.3.0)
+Status: **FOR REVIEW — revised after deep-dive** — gate 3a
+Built: 2026-12-15 · branch `opencode-v2` @ `61ced71` (VERSION 2.3.0)
 
 ## Evidence base
 
 - **Live**: opencode 2.5.1 (current with upstream); slim 3.0.8
   installed (3.0.9 latest — the born-stale pin); the live configs
   (opencode.json: model LiteLLM/glm-5.3, agents explore+general, mcp
-  drawio+rea, websearch tinyfish, the `lsp: true` installer re-add
-  visible; slim config: Observer enabled with deepseek,
-  `image_routing` unset).
-- **Research** (npm tarballs 3.0.8/3.0.9, the slim GitHub releases,
-  opencode docs/changelog — report 2026-12-15).
+  drawio+rea, websearch tinyfish; slim config: Observer enabled with
+  deepseek, `image_routing` unset).
+- **Research** (npm tarballs 3.0.8/3.0.9 md5-verified against the
+  running plugin, the slim GitHub releases/issues, the opencode
+  changelog + embedded 2.5.1 source, an isolated 2.5.1 test server —
+  reports 2026-12-15).
 
 ## 1. What the research established
 
-1. **slim 3.0.9**: fixes + additive config (sidebar colors,
-  `autoinvoke_skills`, fresh-child delegation, MCP-name warnings,
-  cache-monitor re-arm, non-Bun host robustness). Engine floor moves
-  to ≥2.4.3 (we run 2.5.1 ✓). `install --no-tui` unchanged. One
-  **breaking** change (#1974): custom Council prompts are now
-  preserved verbatim — Slim no longer re-injects the default report
-  sections over them. **We define custom council-seat prompts** (the
-  focus directives), so seat outputs may lose the standard report
-  format after the bump — a watch-item, not a blocker (the council
-  synthesis still works; add report-format lines to the seat prompts
-  if output structure degrades).
-2. **The deferred image-400 has a direct fix**: the slim plugin's
-  **Observer + `image_routing: "auto"`** — capability-aware routing:
-  vision-capable models keep attachments inline; **text-only chains
-  (glm) get pasted images saved to `.opencode/images/<session>/` with
-  a delegation nudge to `@observer`** (deepseek, the vision model) —
-  instead of forwarding to glm and eating the upstream 400. Observer
-  is already enabled in our config; only `image_routing` is unset
-  (legacy conditional behavior — which the 400 slipped through).
-  Caveats: saved images persist (clean `.opencode/images/`
-  periodically); covers pasted PNG/JPEG/GIF/WebP only.
-3. **The `lsp: true` re-add is intentional and unfixed** in 3.0.9
-  (byte-identical installer code; PR #422 by design). The guard only
-  fires when `lsp` is undefined — **defining `"lsp": false`
-  explicitly neutralizes it** (no more per-install config rewrites).
-4. **Unadopted v2 features, assessed**:
-   - **Code Mode** — already implicitly adopted (MCP tools are
-     reached via `execute` by default; this very session runs it).
-     KEEP.
-   - **Automations** — default-on in 2.4+, and in active use here.
-     KEEP.
-   - **Worktrees** — default-on, unused, harmless. KEEP.
-   - **SDK** — for embedding opencode in your own tooling; not needed.
-     Skip.
-   - **`compatibility.cacheFormat: "anthropic"`** — the docs call it
-     out for *Claude* models via OpenAI proxies like LiteLLM; we route
-     glm/deepseek (not Claude), so N/A — noted for 3b.
-   - **Native compaction, plugin auto-update (our exact-version pin
-     correctly avoids drift), MCP pooling** — sound as-is.
-5. **Websearch**: opencode now offers a `"random"` provider that
-   fails over across Exa/Firecrawl/Parallel/Tavily/TinyFish on
-   rate-limits — it would auto-upgrade if EXA/TAVILY keys ever appear
-   in the environment, while behaving like tinyfish today (zero-key).
+1. **The image-400 root cause (code-level, deep-dive)**: the naive
+   fix would have been a no-op — `image_routing` omitted with
+   Observer enabled **already resolves to `"auto"`**
+   (`resolveImageRouting`, `plugin-3x21gfn2.js:1388`). The
+   interception was armed; it was **short-circuited by the capability
+   gate** (`processImageAttachments`, `index.js:3160-3165`: images
+   stay inline when the host reports the model accepts them).
+   **opencode 2.5.1's schema default for a modality-undeclared model
+   is `capabilities.input: ["text","image"]`** — our glm-5.3 declares
+   no `modalities`, so the host reports it vision-capable (verified
+   live via `GET /api/model`), slim faithfully keeps the image
+   inline, and Huawei correctly 400s. **The fix is host-side**:
+   declare `modalities: {input: ["text"], output: ["text"]}` on
+   glm-5.3 (empirically verified on an isolated 2.5.1 server to flip
+   the capability to `['text']` → slim intercepts → saves to
+   `.opencode/images/<session>/` → delegates to @observer). Second
+   missing piece: **`experimental.subagent_depth: 2`** — required on
+   v2 for advisory subagents (explorer/oracle/designer/councillors)
+   to delegate to @observer at all (README l.653). Secondary
+   limitation (documented): the auto save-and-route covers pasted
+   inline-byte images (PNG/JPEG/GIF/WebP) only — uri-referenced
+   files, PDFs, and tool-produced media stay inline even after the
+   fix.
+2. **slim 3.0.9 stability on opencode 2.5.1 (deep-dive)**: a
+   supported, stable combination — no 2.5.x-specific issues in the
+   tracker; the image-routing code is **byte-identical** between
+   3.0.8/3.0.9 (the bump changes nothing about routing); floor
+   ≥2.4.3 satisfied; `install --no-tui` unchanged; 3.0.9 is the
+   stable channel (the beta tag is stale). One breaking change
+   (#1974): custom Council prompts preserved verbatim — our seat
+   prompts may lose the standard report format (watch-item).
+   Watch-items: a rare plugin-init wedge (#1991, environmental,
+   affects both versions equally) and a plugin-API version skew (the
+   host ships `@opencode-ai/plugin@1.17.13`; slim declares 1.18.32 —
+   works today, active; verify on future host bumps).
+3. **The `lsp: true` re-add is intentional and functional** — the v2
+   schema: "Enable built-in language servers or configure server
+   overrides"; slim PR #422 deliberately enables them. The template
+   now sets `lsp: true` explicitly (ends the rewrite churn, keeps the
+   feature — the earlier `lsp: false` proposal would have disabled
+   it; caught in careful analysis). **Implemented** (`61ced71`).
+4. **Unadopted v2 features, assessed**: Code Mode already implicitly
+   adopted (MCP via `execute`); automations default-on and in active
+   use; worktrees dormant; SDK skipped;
+   `compatibility.cacheFormat: "anthropic"` N/A for our glm/deepseek
+   models (noted for 3b); native compaction optional; the
+   exact-version plugin pin correctly avoids auto-drift.
+5. **Websearch**: the `"random"` failover provider exists; user
+   decision: **keep `tinyfish`** (zero-key, working).
 
 ## 2. Items for decision
 
 ### 3a-1 [PROPOSE] slim 3.0.8 → 3.0.9
 
-Fixes + additive config; floor satisfied; installer interface
-unchanged. Watch-item: the Council-prompt behavioral change (above).
+Stability-verified on 2.5.1 (above): unrelated fixes (cache-monitor
+re-arm, non-Bun host robustness, sidebar colors, skill autoinvoke
+control, MCP-name warnings); the Council-prompt change is the one
+behavioral delta (watch-item). Watch: #1991 and the plugin-API skew
+on future host bumps.
 
-### 3a-2 [PROPOSE] `image_routing: "auto"` — the image-400 fix
+### 3a-2 [PROPOSE — revised] The image-400 fix: host-side capability
+declaration
 
-One key in the slim config (Observer already enabled with deepseek).
-Resolves the deferred 2b finding: pasted images in glm sessions route
-to the vision model instead of 400ing. Documents the persistence
-caveat.
+The real fix (replacing the naive `image_routing` proposal, which was
+already the effective mode):
 
-### 3a-3 [PROPOSE] `"lsp": false` in the opencode template
+- `modalities: {input: ["text"], output: ["text"]}` on **glm-5.3**
+  (both providers) — makes opencode's capability report honest, so
+  slim's armed interception actually fires: pasted images save to
+  `.opencode/images/<session>/` and delegate to @observer (deepseek,
+  genuinely vision-capable — its modalities stay `[text, image]`).
+- `experimental.subagent_depth: 2` — advisory subagents can reach
+  @observer.
+- `image_routing: "auto"` set explicitly in the slim config for
+  self-documentation (behaviorally identical to today's omission).
 
-Neutralizes the installer's `lsp: true` re-add (the guard only fires
-when undefined) — ends the per-install config-rewrite churn. Harmless
-under v2 (the key is ignored either way).
+### 3a-3 [PROPOSE — implemented] `"lsp": true` explicit
 
-### 3a-4 [PROPOSE] The small-fixes bundle
+Implemented in `61ced71` (see §1.3).
 
-- REFERENCE:641 wording — "dropped language servers" → accurate
-  wording (v2 accepts the `lsp` key but does not run v1-style
-  language servers).
-- SKILL.md: a standalone-install note (the installed copy's
-  repo-root links don't resolve; the key commands inlined).
+### 3a-4 [PROPOSE — implemented] The small-fixes bundle
 
-### 3a-5 [QUESTION] Websearch provider
+REFERENCE wording (v2 language servers, verified semantics) +
+SKILL.md standalone clarification. Implemented in `61ced71`.
 
-Keep `tinyfish` (zero-key, working) or switch to `"random"` (fails
-over across providers; auto-upgrades if EXA/TAVILY keys ever land in
-the environment; behaves as tinyfish today).
+### 3a-5 [KEEP] Websearch: tinyfish (user decision)
 
 ### 3a-6 [KEEP] The assessed features
 
 Code Mode (adopted), automations (in use), worktrees (dormant),
-exact-version plugin pin (no auto-drift), the current
-agents/permissions/mcp structure (verified live).
+exact-version plugin pin, the agents/permissions/mcp structure.
 
 ## 3. Implementation & validation plan (approved items only)
 
 | Item | Touches |
 |---|---|
 | 3a-1 | versions.sh SLIM_VERSION, template $schema + plugin pin, 03a re-run |
-| 3a-2 | slim preset template + live config |
-| 3a-3 | opencode template + live config |
-| 3a-4 | REFERENCE.md, SKILL.md |
-| 3a-5 | opencode template websearch (if switched) |
+| 3a-2 | opencode template (modalities ×2 + experimental), slim template (image_routing), 03a re-run |
 
-Validation: 03a re-run (idempotent; slim 3.0.9 installs); live config
-verification (plugin pin, image_routing, lsp:false); `slim doctor`
-clean; `./scripts/05_validate.sh --skip-codex` full pass; a
-functional image-routing check (paste-level — config-verified).
+Validation: 03a re-run (slim 3.0.9 installs; configs land); live
+verification — `GET /api/model` reports glm `['text']` and deepseek
+`['text','image']`; the config carries subagent_depth 2; slim
+doctor clean; `./scripts/05_validate.sh --skip-codex` full pass.
 
 ## 4. Questions for this gate
 
-1. **3a-1**: approve the slim 3.0.9 bump (with the Council watch-item)?
-2. **3a-2**: apply `image_routing: "auto"` (the image-400 fix)?
-3. **3a-3/4**: the lsp neutralization + small-fixes bundle?
-4. **3a-5**: websearch — keep `tinyfish` or switch to `"random"`?
+1. **3a-1**: approve the slim 3.0.9 bump (stability-verified; the
+   Council watch-item and #1991/plugin-skew noted)?
+2. **3a-2**: apply the host-side image fix (glm modalities +
+   subagent_depth + explicit image_routing)?
