@@ -46,12 +46,14 @@ Built: 2026-12-15 · branch `opencode-v2` @ `61ced71` (VERSION 2.3.0)
    3.0.8/3.0.9 (the bump changes nothing about routing); floor
    ≥2.4.3 satisfied; `install --no-tui` unchanged; 3.0.9 is the
    stable channel (the beta tag is stale). One breaking change
-   (#1974): custom Council prompts preserved verbatim — our seat
-   prompts may lose the standard report format (watch-item).
+   (#1974): custom council **synthesis** prompts preserved verbatim
+   — scoped to the `council` agent only; our config defines seat
+   prompts (alpha/beta/gamma), which never received the report
+   injection, and no synthesis override → **not applicable** (§7).
    Watch-items: a rare plugin-init wedge (#1991, environmental,
-   affects both versions equally) and a plugin-API version skew (the
-   host ships `@opencode-ai/plugin@1.17.13`; slim declares 1.18.32 —
-   works today, active; verify on future host bumps).
+   version-independent; §7 playbook) and a plugin-API version skew
+   (host ships `@opencode-ai/plugin@1.17.13`, slim declares 1.18.32
+   — byte-identical shim, no risk; §7 future-bump checklist).
 3. **The `lsp: true` re-add is intentional and functional** — the v2
    schema: "Enable built-in language servers or configure server
    overrides"; slim PR #422 deliberately enables them. The template
@@ -211,3 +213,78 @@ Manual test checklist (user-side, default-state verification):
 `docs/review/stage-3/3a-manual-tests.md` — T1 (real image paste
 through the fixed config) is the one evidence piece this session
 cannot produce.
+
+## 7. Watch-item research (pre-gate, 2026-12-15)
+
+Deep-dive on the four open watch-items (slim 3.0.9 vs 3.0.8 dist,
+npm-packed `@opencode-ai/plugin` 1.17.13/1.18.32, the GitHub
+tracker; reports 2026-12-15). All verdicts are analysis only — no
+config changes.
+
+1. **#1974 — NOT APPLICABLE to this deployment** (verified against
+   our template): the breaking change is scoped to a custom
+   **`council` synthesis** prompt — 3.0.8's `ensureCouncilPrompt`
+   fired only for `name === "council"` (three guarded call sites);
+   councillor seats never received the report injection before or
+   after. Our config defines seat prompts only (alpha/beta/gamma
+   focus directives) and no synthesis override → the built-in
+   default prompt (three-section report + compaction exception)
+   still applies unchanged. Reactive note: if a custom council
+   prompt is ever added, append this block (3.0.9 no longer
+   re-injects it; the compaction exception is still auto-appended):
+
+   ```
+   Report:
+
+   ## Council Response
+   Synthesize the supplied findings and dissent. If no seat
+   answered, report synthesis unavailable.
+
+   ## Per-Councillor Details
+   By exact seat name: insight and stated confidence, or failure
+   status.
+
+   ## Council Summary
+   Among replies: Consensus Level (unanimous | majority | split),
+   agreements, disagreements and resolution, uncertainty, next
+   action.
+   ```
+
+2. **Plugin-API skew — CLOSED, no risk**: `@opencode-ai/plugin`
+   1.17.13 vs 1.18.32 are **byte-identical except `package.json`**
+   (the package is a types-only shim re-exporting from
+   `@opencode-ai/sdk`; only its sdk dependency and optional
+   @opentui peers moved). Slim's v2 `./server` entry is
+   self-contained (the plugin runtime is bundled; sdk is type-only
+   — no runtime import anywhere in the dist). Future opencode-bump
+   checklist: diff **`@opencode-ai/sdk`** (AgentConfig / Message /
+   Part / Event / UserMessage / Model / Provider + the `v2`
+   subpath), the `Hooks` interface names/signatures, `PluginInput`,
+   the `tool()` signature, and that the host still resolves the
+   `./server` + `./tui` subpath exports.
+
+3. **`autoUpdate` (default true) — benign, keep**: TUI-only — a
+   one-shot check 1.5 s after TUI setup (registry.npmjs.org, 4 s
+   timeout); on a strictly-newer same-major release: a 10 s toast +
+   a `sidebar.footer` badge. **Never auto-installs** (no install
+   code exists in the runtime — the schema's "automatic
+   installation" wording is not backed by code). Nothing in
+   server/headless logs. `install --no-tui` is the installer's
+   non-interactive switch, not the runtime gate — the user's TUI
+   will show the toast when a newer 3.x lands. Kill switch if
+   unwanted: `autoUpdate: false` (note: `disabled_hooks:
+   ["auto-update-checker"]` is ignored). Default-first → leave it.
+
+4. **#1991 — reactive playbook, no reliable recovery**: open
+   upstream, no fix; version-independent (reproduces on 2.4.4/2.4.5
+   × 3.0.8/3.0.9; the reporter's quarantine/reinstall/log-prune
+   mitigations all failed). Symptoms: plugin "loads" but no slim
+   log file, no `[v2]` lines, prompts hang 60–100 s → HTTP 499,
+   stuck finalizer. If hit: (a) `env | grep -i opencode` + check
+   `OPENCODE_LOG_DIR` (the logger honors it unconditionally);
+   (b) `opencode run --print-logs --log-level debug` — does the
+   plugin factory ever resolve? (splits host-never-calls-setup vs
+   module-evaluation wedge); (c) a fresh opencode process is the
+   only known reset (the reporter's one good boot was
+   daemon-spawned); (d) track the issue. Do not treat a version
+   change as a fix.

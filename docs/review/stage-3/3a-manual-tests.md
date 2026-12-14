@@ -31,15 +31,17 @@ Branch `opencode-v2` @ `b127b94` (2026-12-15).
 - **Expected**: the subagent can delegate to @observer (the depth-2
   chain: session → advisory → observer).
 
-## T4. Council seat report format (#1974 watch-item)
+## T4. Council synthesis (#1974 — verified not applicable)
 
 - Run a council synthesis on any open decision.
-- **Expected**: the synthesis works; seat outputs may lack the
-  standard report sections (3.0.9 preserves custom prompts
-  verbatim instead of re-injecting them).
-- **If degraded**: the reactive fix is appending report-format lines
-  to the seat prompts (dossier §6 reactive levers; exact lines being
-  drafted by the watch-item research).
+- **Expected**: the normal three-section report (## Council
+  Response / ## Per-Councillor Details / ## Council Summary) — we
+  define seat prompts only (alpha/beta/gamma focus directives) and
+  no synthesis override, so the built-in default prompt still
+  carries the report (dossier §7). Seat outputs are per-seat focus
+  answers and never carried the report format.
+- **If a custom council synthesis prompt is ever added**: append
+  the report block from dossier §7 (3.0.9 no longer re-injects it).
 
 ## T5. Language servers (lsp: true)
 
