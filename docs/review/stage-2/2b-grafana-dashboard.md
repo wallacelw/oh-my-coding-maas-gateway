@@ -54,18 +54,17 @@ All 44 panels query live metrics with data; the P95 latency section,
 spend/cache/error panels all populated. The audit found no broken or
 stale panels.
 
-### 2b-3 [PROPOSE] Add a "Data lifecycle & router health" row (3 panels)
+### 2b-3 [PROPOSE → REVERSED on send-back] "Data lifecycle & router health" row
 
-1. **Deployment cooldowns** — `litellm_deployment_cooled_down_total`
-   (flat = the 1b protection holding; any step = a bench fired).
-2. **Spend-log cleanup** — `litellm_spend_log_cleanup_rows_remaining`
-   + `runs_total` (the 1d retention job's watch metrics; "No data"
-   until the first cron run tonight, then live).
-3. **Callback logging failures** —
-   `litellm_callback_logging_failures_metric_total` (should stay 0).
-
-This turns the 1b/1d fixes into continuously-visible operational
-truth on the dashboard.
+Originally proposed and implemented (cooldowns / retention cleanup /
+callback failures) to make the 1b/1d fixes continuously visible.
+**Removed on the user's send-back (2026-12-15) after live review: "the
+information is not very useful at the moment."** The underlying metrics
+(`litellm_deployment_cooled_down_total`,
+`litellm_spend_log_cleanup_*`,
+`litellm_callback_logging_failures_metric_total`) remain queryable
+ad-hoc in Explore; the 1b/1d operational proof lives in the stage-1
+dossiers.
 
 ### 2b-4 [PROPOSE] Recording rules: none — closing the 2a deferral
 
@@ -199,19 +198,20 @@ cache-panel repurposes.
     the repurposed panel was structurally empty; the user preferred no
     panel over an honest empty state). The Cache row re-laid out: the
     hit ratio and Cache misses/min now fill the row (w=12 each).
-  - New row **"Data lifecycle & router health"**: Deployment cooldowns,
-    Spend-log retention cleanup (runs by outcome + rows remaining),
-    Callback logging failures.
+  - New row **"Data lifecycle & router health"** (3 panels) —
+    implemented, vision-verified, then **removed on send-back** (see
+    2b-3 above); the dashboard returns to 7 rows.
   - The Cache row description updated for the provider-cache story.
-- `05_validate.sh`: the M5 panel-count check updated 44 → 47 (the
+- `05_validate.sh`: the M5 panel-count check updated 44 → 43 (the
   hardcoded count is the known 4b bookkeeping-drift item; this is its
   second data point).
 
 **Validation evidence (2026-12-15):**
 
-- Grafana v13.4.0 healthy; the live dashboard carries **47 panels**
-  (Grafana API); all new/repurposed panels present; the writes panel
-  removed per the send-back (Cache row: hit ratio + misses, w=12 each).
+- Grafana v13.4.0 healthy; the live dashboard carries **43 panels**
+  (Grafana API); the writes panel and the lifecycle row removed per
+  the send-backs; the Cache row re-laid out (hit ratio + misses,
+  w=12 each).
 - **Vision verification** (screenshot capture + independent analysis):
   the lifecycle row renders ("none — protection holding", "0 —
   healthy", retention cleanup "No data" as expected pre-cron); the
