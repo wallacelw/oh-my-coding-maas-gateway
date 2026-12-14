@@ -1,6 +1,6 @@
 # Stage 3a — opencode + slim (dossier)
 
-Status: **IMPLEMENTED — awaiting evidence gate** (decisions 2026-12-15)
+Status: **IMPLEMENTED + defaults research complete — awaiting evidence gate** (decisions 2026-12-15)
 Built: 2026-12-15 · branch `opencode-v2` @ `61ced71` (VERSION 2.3.0)
 
 ## Evidence base
@@ -62,8 +62,9 @@ Built: 2026-12-15 · branch `opencode-v2` @ `61ced71` (VERSION 2.3.0)
    adopted (MCP via `execute`); automations default-on and in active
    use; worktrees dormant; SDK skipped;
    `compatibility.cacheFormat: "anthropic"` N/A for our glm/deepseek
-   models (noted for 3b); native compaction optional; the
-   exact-version plugin pin correctly avoids auto-drift.
+   models (noted for 3b); native compaction **not applicable**
+   (OpenAI-Responses support only — unusable through LiteLLM; §6);
+   the exact-version plugin pin correctly avoids auto-drift.
 5. **Websearch**: the `"random"` failover provider exists; user
    decision: **keep `tinyfish`** (zero-key, working).
 
@@ -165,3 +166,43 @@ already applied (`61ced71`).
 - `./scripts/05_validate.sh --skip-codex` → **168 passed, 0 failed,
   2 warnings out of 170** (the known rea BYO note + a transient
   health-probe 81111 — the 2b-documented pattern).
+
+## 6. Defaults research (pre-gate exploration, 2026-12-15)
+
+User directive: **default-first — keep it as default as possible,
+avoid over-customization; research only, no config changes.**
+Verdict: **every default is already right for this deployment** — no
+documented default-caused problem anywhere, and two changes would be
+actively harmful: `compaction.type: "native"` (OpenAI-Responses
+support only — unusable through LiteLLM) and `update: "auto"`
+(breaks the version pin).
+
+| Feature | Default | Verdict |
+|---|---|---|
+| `warming` | off | **KEEP OFF** — docs: "enable warming only when its provider-side benefit is worth the added usage"; active coding traffic already keeps the cache warm (~90% hit); without a `cache.ttl` warming fires up to 7 transient requests per 30-min idle window |
+| `compaction` | auto:true, summary, keep.tokens 15000, buffer "15%" (≥16k), background:true | **KEEP** — summary is the only type that works through LiteLLM; native is OpenAI-Responses-only |
+| `experimental.todo` | false | **KEEP** — experimental ("may change, break, or be removed in any release"); no documented need |
+| slim `autoinvoke_skills` | unset → all bundled skills advertised (host default) | **KEEP UNSET** — ~11 well-described bundled skills; a `["*","!name"]` filter is the documented minimal fix only if a skill mis-routes |
+| slim `freshForIndependentWork` | false | **KEEP** — pure tool-description hint (no argument rewriting, no runtime interception); flip reactively only if stale-sessionID delegation is observed |
+| `update` | "notify" | **KEEP** — notify never auto-installs, safe for the pinned 2.5.1; "disable" only to silence notices |
+
+Caveats checked and closed:
+
+- **Compaction thresholds**: custom models without `limit` fall back
+  to a 200k context assumption — all four template entries carry
+  real limits (ctx/input 1M; output 128k glm / 384k deepseek), so
+  auto-compaction fires at the true 85% mark, not the fallback.
+- **Template purity**: the template sets none of
+  `warming`/`compaction`/`update` — verified; the deployment runs
+  pure defaults on all three.
+- **slim's own `autoUpdate`** (default true, separate from
+  opencode's `update`): controls only the Slim TUI's update notices,
+  not the opencode binary; default-first → leave it (watch-item: it
+  is the knob that would surface slim update prompts).
+
+Reactive levers (documented; apply only if observed): compaction
+`keep.tokens` up (e.g. 24k) if exact recent details get lost in
+500+ message sessions; `autoinvoke_skills` filter list if a bundled
+skill's description mis-routes; `freshForIndependentWork: true` if
+stale-sessionID delegation bleeds context across deliverables;
+`update: "disable"` if notices are noise.
