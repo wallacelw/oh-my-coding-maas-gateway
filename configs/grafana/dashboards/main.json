@@ -2565,7 +2565,7 @@
       "gridPos": {
         "x": 0,
         "y": 88,
-        "w": 8,
+        "w": 12,
         "h": 12
       },
       "targets": [
@@ -2630,9 +2630,9 @@
       "title": "Cache misses/min",
       "description": "Cache misses per minute per model. Each miss means the request was not served from LiteLLM's cache and had to go to the upstream provider. Lower is better — high miss rates suggest cache TTL is too short or requests are too varied to benefit from caching.",
       "gridPos": {
-        "x": 8,
+        "x": 12,
         "y": 88,
-        "w": 8,
+        "w": 12,
         "h": 12
       },
       "targets": [
@@ -2662,93 +2662,6 @@
             "fillOpacity": 10,
             "showPoints": "never"
           }
-        },
-        "overrides": [
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "glm-5.3"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#5794F2"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "deepseek-v4.1-flash-1017"
-            },
-            "properties": [
-              {
-                "id": "color",
-                "value": {
-                  "mode": "fixed",
-                  "fixedColor": "#FF9830"
-                }
-              }
-            ]
-          }
-        ]
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
-    },
-    {
-      "id": 38,
-      "type": "timeseries",
-      "title": "Provider cache writes (tok/min)",
-      "description": "Tokens written to the provider-side prompt cache per minute (cache-creation tokens), per model. Writes are billed as ordinary input tokens — this is the cost side of the caching story; the reads panel (Tokens row, 'Cached input tokens/min') is the savings side.\n\nNOTE: this provider (Huawei MaaS) reports cache READS but not cache-creation tokens — this panel stays empty by design and would light up only if a provider started reporting write-side tokens.",
-      "gridPos": {
-        "x": 16,
-        "y": 88,
-        "w": 8,
-        "h": 12
-      },
-      "targets": [
-        {
-          "expr": "sum by (model) (rate(litellm_input_cache_creation_tokens_metric_total{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])) * 60",
-          "refId": "A",
-          "legendFormat": "{{model}}",
-          "hide": false,
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "editorMode": "code",
-          "range": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "tok/min",
-          "color": {
-            "mode": "palette-classic"
-          },
-          "custom": {
-            "drawStyle": "line",
-            "lineInterpolation": "linear",
-            "lineWidth": 2,
-            "fillOpacity": 10,
-            "showPoints": "never"
-          },
-          "noValue": "provider reports no cache writes"
         },
         "overrides": [
           {

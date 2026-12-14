@@ -194,20 +194,24 @@ cache-panel repurposes.
   - "Cache hit ratio (requests)" → **"Provider cache hit ratio (input
     tokens)"** using the documented metric + PromQL; thresholds
     retuned (green > 50%).
-  - "Provider cache reads (tok/min)" → **"Provider cache writes
-    (tok/min)"** (`litellm_input_cache_creation_tokens_metric_total`).
+  - "Provider cache reads (tok/min)" → **removed entirely** (send-back
+    decision, 2026-12-15: MaaS does not support cache-write reporting —
+    the repurposed panel was structurally empty; the user preferred no
+    panel over an honest empty state). The Cache row re-laid out: the
+    hit ratio and Cache misses/min now fill the row (w=12 each).
   - New row **"Data lifecycle & router health"**: Deployment cooldowns,
     Spend-log retention cleanup (runs by outcome + rows remaining),
     Callback logging failures.
   - The Cache row description updated for the provider-cache story.
-- `05_validate.sh`: the M5 panel-count check updated 44 → 48 (the
+- `05_validate.sh`: the M5 panel-count check updated 44 → 47 (the
   hardcoded count is the known 4b bookkeeping-drift item; this is its
   second data point).
 
 **Validation evidence (2026-12-15):**
 
-- Grafana v13.4.0 healthy; the live dashboard carries **48 panels**
-  (Grafana API); all new/repurposed panels present.
+- Grafana v13.4.0 healthy; the live dashboard carries **47 panels**
+  (Grafana API); all new/repurposed panels present; the writes panel
+  removed per the send-back (Cache row: hit ratio + misses, w=12 each).
 - **Vision verification** (screenshot capture + independent analysis):
   the lifecycle row renders ("none — protection holding", "0 —
   healthy", retention cleanup "No data" as expected pre-cron); the
@@ -218,16 +222,15 @@ cache-panel repurposes.
   (`.*`) matches the probes' empty `requested_model` — the RPS panel
   counted them before the fix; spend spot-check: $20.9688 → $20.9413
   real (the phantom excluded).
-- `./scripts/05_validate.sh --skip-codex` → **168 passed, 0 failed,
-  2 warnings out of 170** (the known rea BYO note + a transient
-  "unhealthy_count=2" from the health-probe finding below).
+- `./scripts/05_validate.sh --skip-codex` → **169 passed, 0 failed,
+  1 warning out of 170** (the known rea BYO note; the transient
+  unhealthy_count warning cleared once the probe burst recovered).
 
 **Verification findings (noted, no change proposed):**
 
-1. **"Provider cache writes" is structurally empty** — Huawei reports
-   cache reads but never cache-creation tokens (0 series). The panel
-   now says "provider reports no cache writes" (honest empty state)
-   and would light up if a provider ever reports write-side tokens.
+1. **"Provider cache writes" was structurally empty** — Huawei reports
+   cache reads but never cache-creation tokens (0 series). **Removed
+   per the user's send-back** (no panel over an honest empty state).
 2. **Health probes occasionally trip the Anthropic endpoint's stability
    protection** (4× `ModelArts.81111` in 24h vs 1,125 successes —
    the concurrent probe bursts are rare momentary trips; real traffic
