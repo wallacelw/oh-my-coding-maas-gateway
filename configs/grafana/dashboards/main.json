@@ -85,6 +85,18 @@
             "value": "1h"
           }
         ]
+      },
+      {
+        "name": "adhoc",
+        "type": "adhoc",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "filters": [],
+        "hide": 0,
+        "label": "Ad-hoc filters",
+        "current": {}
       }
     ]
   },

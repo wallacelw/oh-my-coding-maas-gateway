@@ -533,9 +533,9 @@ always exists.
 
 ### Observability
 
-LiteLLM exposes a `/metrics` endpoint (Prometheus format). Prometheus
-scrapes it every 15s. Grafana visualizes the data with a pre-provisioned
-dashboard.
+LiteLLM exposes a `/metrics` endpoint (Prometheus format; it 307-redirects
+to `/metrics/` — use `curl -L` for manual scraping). Prometheus scrapes it
+every 15s. Grafana visualizes the data with a pre-provisioned dashboard.
 
 | Service | Port | Purpose |
 |---------|------|---------|
@@ -545,8 +545,8 @@ dashboard.
 Prometheus TSDB retention is configurable via `PROMETHEUS_RETENTION` in `.env`
 (default: `30d`).
 
-**Dashboard** (`configs/grafana/dashboards/main.json`) — 44 panels (7 row
-headers + 37 visualization panels) across 7 sections, default 1h time
+**Dashboard** (`configs/grafana/dashboards/main.json`) — 43 panels (7 row
+headers + 36 visualization panels) across 7 sections, default 1h time
 window, 30s refresh:
 
 1. **At-a-glance** — Error % ($window), Models Healthy, Active Requests, Spend (time range), RPS, RPM, TPS, TPM (8 stat panels)
@@ -554,14 +554,66 @@ window, 30s refresh:
 3. **Rate Limits & Capacity** — RPM by model, TPM by model, Deployment RPM limits, Deployment TPM limits (4 panels)
 4. **Latency** — Time to first token (P95, s), Time per output token (P95, s), End-to-end latency (P95, s), LLM API latency (P95, s), Proxy overhead (P95, s), Queue wait (P95, s) (6 timeseries)
 5. **Tokens** — Input tokens/min, Cached input tokens/min, Output tokens/min, Reasoning tokens/min (4 timeseries)
-6. **Cache** — Cache hit ratio (requests), Cache misses/min, Provider cache reads (tok/min) (3 panels)
+6. **Cache** — Provider cache hit ratio (input tokens), Cache misses/min (2 panels)
 7. **Cost & Budget** — Total cost, Cost per model, Spend rate, Spend by tool (pie), Spend by tool × model (table) (5 panels)
 
 Variables: `$model` (filter by model), `$provider` (filter by openai/anthropic),
-`$window` (rate window: 1m/5m/15m/1h, default 15m).
+`$window` (rate window: 1m/5m/15m/1h, default 15m), plus an **ad-hoc
+filter** (filter every panel by any label interactively — e.g.
+`api_key_alias=opencode`, `status_code=429`).
 
 Visual verification: `./scripts/07_dashboard_shots.sh` captures the rendered
 dashboard as PNG bands for vision-model review.
+
+### Exploring metrics
+
+The dashboard covers the standing questions; Grafana **Explore**
+(`http://127.0.0.1:3000/explore`, same login) answers ad-hoc ones. The
+dashboard's ad-hoc filter variable re-filters every panel without
+touching queries.
+
+**Metric families** (semantics verified against the v1.113.2 source in
+the 2b review — `docs/review/stage-2/2b-grafana-dashboard.md`):
+
+| Family | What it measures | Key labels |
+|--------|------------------|------------|
+| `litellm_proxy_total_requests_metric_total` | LLM inference requests (success + client-side failures; NOT management routes) | `requested_model` (model group), `api_key_alias`, `status_code` |
+| `litellm_deployment_success/failure_responses_total` | per-deployment upstream responses (failures carry `exception_status`) | `litellm_model_name`, `api_key_alias` |
+| `litellm_spend_metric_total` | USD spend per request | `model`, `api_key_alias` |
+| `litellm_input/output/total_tokens_metric_total` | token counters | `model`, `api_key_alias` |
+| `litellm_input_cached_tokens_metric_total` | **provider prompt-cache reads** (the caching layer that fires for coding agents) | `model` |
+| `litellm_cache_hits/misses_metric_total` | LiteLLM's *response cache* — deliberately not deployed (1e); misses ≈ all requests | `model` |
+| `litellm_request_total_latency_metric` + 5 more histograms | end-to-end, LLM API, TTFT (streaming only), overhead, queue wait, per-output-token — all **seconds** | `model` / `litellm_model_name` |
+| `litellm_deployment_state` | 0 = healthy, 1 = partial, 2 = complete outage (request-driven) | `litellm_model_name` |
+| `litellm_deployment_rpm/tpm_limit` | the config-declared limits | `litellm_model_name` |
+| `litellm_deployment_cooled_down_total` | cooldown events (flat = the 1b protection holding) | `litellm_model_name`, `exception_status` |
+
+**Query cookbook** (paste into Explore; when using curl, always URL-encode
+via `--data-urlencode -G` — raw parentheses return empty results silently):
+
+```promql
+# Spend per tool this week
+sum by (api_key_alias) (increase(litellm_spend_metric_total[$__range]))
+
+# Error rate per model (last 15m, %)
+100 * sum by (requested_model) (rate(litellm_deployment_failure_responses_total[15m]))
+  / (sum by (requested_model) (rate(litellm_deployment_success_responses_total[15m]))
+  + sum by (requested_model) (rate(litellm_deployment_failure_responses_total[15m])))
+
+# Provider prompt-cache hit ratio (input tokens)
+sum by (model) (rate(litellm_input_cached_tokens_metric_total[15m]))
+  / sum by (model) (rate(litellm_input_tokens_metric_total[15m]))
+
+# P95 end-to-end latency per model
+histogram_quantile(0.95, sum by (le, model) (rate(litellm_request_total_latency_metric_bucket[15m])))
+
+# Requests by status code (exclude the internal health checks)
+sum by (status_code) (increase(litellm_proxy_total_requests_metric_total{api_key_alias!="litellm-internal-health-check"}[$__range]))
+```
+
+**Verification quick-checks** (2a kit): `up` (both targets = 1), the
+freshest sample timestamp of any metric vs `date -u` (should be seconds
+apart), and `/api/v1/status/tsdb` for the series count.
 
 ### Container Security
 

@@ -1,6 +1,6 @@
 # Stage 2c — Exploration UX (dossier)
 
-Status: **FOR REVIEW** — gate 2c (final Stage-2 phase)
+Status: **IMPLEMENTED — gate approved; Stage 2 CLOSED at 2.3.0** (2026-12-15)
 Built: 2026-12-15 · branch `opencode-v2` @ `aa65f7c` (VERSION 2.2.0)
 
 ## Evidence base
@@ -68,3 +68,24 @@ functional (screenshot/API check); REFERENCE renders; 05 full pass.
 1. **2c-1**: add the ad-hoc filter variable?
 2. **2c-2**: add the "Exploring metrics" REFERENCE section?
 3. **2c-3**: defer the second dashboard (recommended)?
+
+## 5. Gate decisions & implementation record (2026-12-15)
+
+**Decisions (user):** approved all — ad-hoc filter, REFERENCE section,
+second dashboard deferred; Stage 2 closed at **2.3.0** (MINOR).
+
+**Implemented:**
+
+- `main.json`: ad-hoc filter variable added (type `adhoc`, Prometheus
+  datasource) — verified live via the Grafana API alongside
+  `$model`/`$provider`/`$window`.
+- `REFERENCE.md`: new "Exploring metrics" section (the metric-family
+  table from the 2b audit, the query cookbook, the Explore workflow,
+  the verification quick-checks); the Observability dashboard
+  description updated to the post-2b reality (43 panels, the Cache
+  row's new composition, the ad-hoc variable, the `/metrics` 307
+  note).
+
+**Validation evidence (2026-12-15):** the ad-hoc variable is live in
+the dashboard; `./scripts/05_validate.sh --skip-codex` → **169 passed,
+0 failed, 1 warning out of 170** (the known rea BYO-engines note).

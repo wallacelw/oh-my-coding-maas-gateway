@@ -5,6 +5,41 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-12-15
+
+### Stage 2 — Observability (pre-merge component review)
+
+All three phases gated and approved; dossiers in `docs/review/stage-2/`.
+
+- **2a Prometheus**: bumped v3.16.0 → **v3.17.0** (three security
+  fixes: Go CVE-2026-111943, x/net CVE-2026-78661/97045, a `/graph`
+  open redirect); removed the unused `--web.enable-lifecycle` flag
+  (it exposed `/-/quit` on the unauthenticated localhost port —
+  `POST /-/reload` now 403s); recording rules designed and rejected
+  with documented reasoning (the `$window` variable makes fixed-window
+  rules unusable; trivial load at this scale).
+- **2b Grafana dashboard audit** (user-requested calculation review):
+  every panel's expression checked against v1.113.2 metric semantics
+  (source + docs) with live spot-checks. Fixes: the health-check
+  exclusion standardized across 22 expressions (RPS/RPM were ~13%
+  inflated by probe traffic; spend carried phantom probe spend; the
+  six P95 latency panels were biased down by fast probes);
+  "Cache hit ratio" repurposed from the unused response-cache layer
+  (~0%, misleading) to the **provider prompt-cache ratio** (91.9%
+  glm / 78.5% deepseek — the layer that actually fires); the
+  duplicate cache panel and a proposed lifecycle row removed on
+  user send-backs. Grafana 13.3.1 → **13.4.0** (CVE-2026-88965).
+  Noted: health probes rarely trip the Anthropic endpoint's 81111
+  protection (4/24h; real traffic unaffected); an image-to-text-model
+  400 diagnosed (correct behavior, all config layers right) and
+  deferred to 3a.
+- **2c Exploration UX**: ad-hoc filter variable (interactive per-label
+  filtering of every panel); REFERENCE "Exploring metrics" section
+  (metric-family table, query cookbook, Explore workflow); second
+  per-tool dashboard deferred.
+
+Validation baseline: 169/0/1 out of 170 (`--skip-codex`).
+
 ## [2.2.0] - 2026-12-14
 
 ### Stage 1 — LiteLLM + data layer (pre-merge component review)
