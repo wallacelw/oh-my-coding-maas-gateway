@@ -5,6 +5,54 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-14
+
+### Stage 1 — LiteLLM + data layer (pre-merge component review)
+
+All seven phases gated and approved; dossiers in `docs/review/stage-1/`.
+
+- **1a Deployments & values**: empirically verified Huawei's rate-limit
+  scope (per account per model — NOT per key; a 4 QPS burst cap; sticky
+  81111 stability protection) and simplified to a single MaaS key: 2
+  deployments per model (one per format), each declaring the full
+  account pool with documented shared-pool semantics. `max_tokens` =
+  max-output semantics (Pi output byte-identical),
+  `supports_assistant_prefill` for deepseek, Responses-API bridge
+  comment fixed, and a pricing-drift detector in 05 (models.sh vs the
+  running container's cost map — negative-tested).
+- **1b Load balancing**: switched to simple-shuffle (the upstream is the
+  rate-limit enforcer); removed `RateLimitErrorAllowedFails` (it
+  bypassed LiteLLM's lone-deployment protection and turned bursts into
+  60s full-model outages — empirically shown); cooldown 60→5, router
+  retries 6→2. The same 8-concurrent burst that produced 4×429 + a 60s
+  outage now yields 8×200 with zero client-visible errors.
+- **1c Admin UI**: `model_info.logo_url` (Huawei logo) on all 4
+  deployments — the supported per-model icon override; the Anthropic
+  icon on the claude-* rows is gone (vision-verified). Prefix-derived
+  provider text accepted + documented; the forced change-password gate
+  on first admin login documented.
+- **1d PostgreSQL & data lifecycle**: `model_map_information` excluded
+  from spend-log metadata (was ~9.6 KB/row — the 2.6 GB driver),
+  retention 30d + cleanup cron 04:00 UTC, health-check retention 7d,
+  error logs out of the DB, postgres pinned 16.16-alpine3.25 (17/18
+  unsupported by the bundled Prisma). One-time reclaim: DB
+  2628→485 MB (−81%); 4.9 GB pre-upgrade dump deleted.
+- **1e Redis**: not added — the canonical single-worker exemption;
+  trigger conditions documented; response caching ruled out (useless
+  for agentic traffic; semantic mode documented as actively harmful).
+- **1f Features**: hardening bundle (`trusted_proxy_ranges: []`,
+  `json_logs`, `LITELLM_LOG=ERROR`, `LITELLM_MODE=PRODUCTION`);
+  alerting skipped with a how-to-add-later recipe; Rust fast-path,
+  batch writes, and the deprecations check skipped with documented
+  reasoning.
+- **1g Version**: LiteLLM v1.113.1 → v1.113.2 (no-action patch; the
+  drift detector re-proved the catalog against the new image).
+
+Validation baseline: 169/0/1 out of 170 (`--skip-codex`; codex absent —
+the 3c decision). Note: the Admin UI password was rotated during 1c
+evidence capture (the UI forces a change on first admin login); the
+`.env` record was updated to match.
+
 ## [2.1.2] - 2026-12-11
 
 ### Added — pre-merge component review plan

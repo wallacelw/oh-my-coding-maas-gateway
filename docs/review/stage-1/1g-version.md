@@ -1,6 +1,6 @@
 # Stage 1g — LiteLLM version bump (dossier)
 
-Status: **FOR REVIEW** — gate 1g (final Stage-1 phase)
+Status: **IMPLEMENTED — gate approved; Stage 1 CLOSED at 2.2.0** (2026-12-14)
 Built: 2026-12-12 · branch `opencode-v2` @ `66c3171` (VERSION 2.1.2)
 
 ## Evidence base
@@ -54,3 +54,21 @@ map" against the new image; live smoke request.
    entry covering 1a–1g. Proposed: **2.1.2 → 2.2.0** (MINOR — the stage
    added features: drift detector, DB lifecycle controls, hardening
    bundle, single-key topology). Approve, or prefer PATCH?
+
+## 5. Gate decisions & implementation record (2026-12-14)
+
+**Decisions (user):** bump approved; Stage 1 closed at **2.2.0** (MINOR).
+
+**Implemented:** `docker-compose.yml` image pin →
+`ghcr.io/berriai/litellm:v1.113.2`; `02` run (image pull, container
+recreation, healthy in ~15 s).
+
+**Validation evidence (2026-12-14):**
+
+- Running image: `ghcr.io/berriai/litellm:v1.113.2 Up (healthy)`;
+  deploy log line reads "LiteLLM v1.113.2" (versions getter, automatic).
+- `./scripts/05_validate.sh --skip-codex` → **169 passed, 0 failed,
+  1 warning out of 170** — including "Pricing drift: catalog matches
+  the container cost map (2 models)" **against the new image's cost
+  map** (the 1a upgrade safety net performing its designed job).
+- Live smoke request: HTTP 200 in 1.2 s.

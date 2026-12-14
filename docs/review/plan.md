@@ -102,4 +102,4 @@ the complete gate log reviewed, then the merge gate: merge `opencode-v2` →
 | 1d | ✓ `stage-1/1d-postgres.md` | ✓ 2026-12-12 (30d retention; slim+error-log package; pin 16.16-alpine3.25; reclaim + dump deleted) | ✓ 9952464 | ✓ DB 2628→485 MB; new rows 2.6 KB no model_map; 168/0/1 | ✓ approved 2026-12-12 |
 | 1e | ✓ `stage-1/1e-redis.md` | ✓ 2026-12-12 (no Redis; note added; no response caching) | ✓ 6193d4b | ✓ 168/0/1 (docs-only) | ✓ approved 2026-12-12 |
 | 1f | ✓ `stage-1/1f-features.md` | ✓ 2026-12-12 (alerting skipped; hardening bundle; 3 skips confirmed) | ✓ 66c3171 | ✓ 169/0/1 out of 170; JSON logs live | ✓ approved 2026-12-12 |
-| 1g | ✓ `stage-1/1g-version.md` | pending review | — | — | — |
+| 1g | ✓ `stage-1/1g-version.md` | ✓ 2026-12-14 (bump approved; stage close 2.2.0) | ✓ | ✓ v1.113.2 healthy; drift re-proven; 169/0/1; smoke 200 | ✓ approved 2026-12-14 — **Stage 1 CLOSED** |
