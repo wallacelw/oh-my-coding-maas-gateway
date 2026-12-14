@@ -1,6 +1,6 @@
 # Stage 2b — Grafana dashboard audit (dossier)
 
-Status: **FOR REVIEW** — gate 2b
+Status: **IMPLEMENTED — awaiting evidence gate** (decisions 2026-12-14/15)
 Built: 2026-12-14 · branch `opencode-v2` @ `41b795c` (VERSION 2.2.0)
 
 ## Evidence base
@@ -175,3 +175,63 @@ gone); the provider-cache-ratio panel shows ~90% (not ~0%);
    panels)?
 5. **2b-7**: repurpose the two cache panels (provider prompt-cache
    ratio + cache writes)?
+
+## 7. Gate decisions & implementation record (2026-12-15)
+
+**Decisions (user):** all approved — v13.4.0, the lifecycle row, no
+recording rules, the 18-panel exclusion standardization, and both
+cache-panel repurposes.
+
+**Implemented:**
+
+- `docker-compose.yml`: Grafana 13.3.1 → **13.4.0** (CVE-2026-88965).
+- `configs/grafana/dashboards/main.json` (programmatic transform,
+  JSON-validated):
+  - Health-check exclusion added to **22 expressions** (18 panels;
+    verified: the only remaining non-excluding panels are those whose
+    metrics cannot carry the label — state, limits, in-flight — plus
+    the new internal-job panels).
+  - "Cache hit ratio (requests)" → **"Provider cache hit ratio (input
+    tokens)"** using the documented metric + PromQL; thresholds
+    retuned (green > 50%).
+  - "Provider cache reads (tok/min)" → **"Provider cache writes
+    (tok/min)"** (`litellm_input_cache_creation_tokens_metric_total`).
+  - New row **"Data lifecycle & router health"**: Deployment cooldowns,
+    Spend-log retention cleanup (runs by outcome + rows remaining),
+    Callback logging failures.
+  - The Cache row description updated for the provider-cache story.
+- `05_validate.sh`: the M5 panel-count check updated 44 → 48 (the
+  hardcoded count is the known 4b bookkeeping-drift item; this is its
+  second data point).
+
+**Validation evidence (2026-12-15):**
+
+- Grafana v13.4.0 healthy; the live dashboard carries **48 panels**
+  (Grafana API); all new/repurposed panels present.
+- **Vision verification** (screenshot capture + independent analysis):
+  the lifecycle row renders ("none — protection holding", "0 —
+  healthy", retention cleanup "No data" as expected pre-cron); the
+  provider cache hit ratio shows **91.9% (glm) / 78.5% (deepseek)** —
+  the real caching story, not the old ~0%; all pre-existing rows
+  intact, no broken panels.
+- **De-inflation confirmed**: the `$model` variable's All-mode
+  (`.*`) matches the probes' empty `requested_model` — the RPS panel
+  counted them before the fix; spend spot-check: $20.9688 → $20.9413
+  real (the phantom excluded).
+- `./scripts/05_validate.sh --skip-codex` → **168 passed, 0 failed,
+  2 warnings out of 170** (the known rea BYO note + a transient
+  "unhealthy_count=2" from the health-probe finding below).
+
+**Verification findings (noted, no change proposed):**
+
+1. **"Provider cache writes" is structurally empty** — Huawei reports
+   cache reads but never cache-creation tokens (0 series). The panel
+   now says "provider reports no cache writes" (honest empty state)
+   and would light up if a provider ever reports write-side tokens.
+2. **Health probes occasionally trip the Anthropic endpoint's stability
+   protection** (4× `ModelArts.81111` in 24h vs 1,125 successes —
+   the concurrent probe bursts are rare momentary trips; real traffic
+   verified unaffected: direct + proxied Anthropic requests both 200).
+   The "Models Healthy" count keys on `litellm_model_name` (the model,
+   not the format — 2 groups, not 4), so its value fluctuates with the
+   last request per model. Both are honest signals; KEEP as-is.

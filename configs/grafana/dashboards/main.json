@@ -318,7 +318,7 @@
       },
       "targets": [
         {
-          "expr": "sum(increase(litellm_spend_metric_total{model=~\"$model\"}[$__range]))",
+          "expr": "sum(increase(litellm_spend_metric_total{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$__range]))",
           "refId": "A",
           "legendFormat": "",
           "hide": false,
@@ -376,7 +376,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(litellm_proxy_total_requests_metric_total{requested_model=~\"$model\"}[$window]))",
+          "expr": "sum(rate(litellm_proxy_total_requests_metric_total{requested_model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window]))",
           "refId": "A",
           "legendFormat": "",
           "hide": false,
@@ -442,7 +442,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(litellm_proxy_total_requests_metric_total{requested_model=~\"$model\"}[$window])) * 60",
+          "expr": "sum(rate(litellm_proxy_total_requests_metric_total{requested_model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])) * 60",
           "refId": "A",
           "legendFormat": "",
           "hide": false,
@@ -508,7 +508,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(litellm_total_tokens_metric_total{model=~\"$model\"}[$window]))",
+          "expr": "sum(rate(litellm_total_tokens_metric_total{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window]))",
           "refId": "A",
           "legendFormat": "",
           "hide": false,
@@ -566,7 +566,7 @@
       },
       "targets": [
         {
-          "expr": "sum(rate(litellm_total_tokens_metric_total{model=~\"$model\"}[$window])) * 60",
+          "expr": "sum(rate(litellm_total_tokens_metric_total{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])) * 60",
           "refId": "A",
           "legendFormat": "",
           "hide": false,
@@ -1292,7 +1292,7 @@
       },
       "targets": [
         {
-          "expr": "label_replace(sum by (requested_model) (rate(litellm_proxy_total_requests_metric_total{requested_model=~\"$model\"}[$window])) * 60, \"requested_model\", \"health-check\", \"requested_model\", \"\")",
+          "expr": "label_replace(sum by (requested_model) (rate(litellm_proxy_total_requests_metric_total{requested_model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])) * 60, \"requested_model\", \"health-check\", \"requested_model\", \"\")",
           "refId": "A",
           "legendFormat": "{{requested_model}}",
           "hide": false,
@@ -1393,7 +1393,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (model) (rate(litellm_total_tokens_metric_total{model=~\"$model\"}[$window])) * 60",
+          "expr": "sum by (model) (rate(litellm_total_tokens_metric_total{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])) * 60",
           "refId": "A",
           "legendFormat": "{{model}}",
           "hide": false,
@@ -1682,7 +1682,7 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le, model) (rate(litellm_llm_api_time_to_first_token_metric_bucket{model=~\"$model\"}[$window])))",
+          "expr": "histogram_quantile(0.95, sum by (le, model) (rate(litellm_llm_api_time_to_first_token_metric_bucket{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])))",
           "refId": "A",
           "legendFormat": "{{model}}",
           "hide": false,
@@ -1768,7 +1768,7 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le, litellm_model_name) (rate(litellm_deployment_latency_per_output_token_bucket{litellm_model_name=~\"$model\",api_provider=~\"$provider\"}[$window])))",
+          "expr": "histogram_quantile(0.95, sum by (le, litellm_model_name) (rate(litellm_deployment_latency_per_output_token_bucket{litellm_model_name=~\"$model\",api_provider=~\"$provider\",api_key_alias!=\"litellm-internal-health-check\"}[$window])))",
           "refId": "A",
           "legendFormat": "{{litellm_model_name}}",
           "hide": false,
@@ -1854,7 +1854,7 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le, model) (rate(litellm_request_total_latency_metric_bucket{model=~\"$model\"}[$window])))",
+          "expr": "histogram_quantile(0.95, sum by (le, model) (rate(litellm_request_total_latency_metric_bucket{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])))",
           "refId": "A",
           "legendFormat": "{{model}}",
           "hide": false,
@@ -1940,7 +1940,7 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le, model) (rate(litellm_llm_api_latency_metric_bucket{model=~\"$model\"}[$window])))",
+          "expr": "histogram_quantile(0.95, sum by (le, model) (rate(litellm_llm_api_latency_metric_bucket{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])))",
           "refId": "A",
           "legendFormat": "{{model}}",
           "hide": false,
@@ -2026,7 +2026,7 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le, litellm_model_name) (rate(litellm_overhead_latency_metric_bucket{litellm_model_name=~\"$model\",api_provider=~\"$provider\"}[$window])))",
+          "expr": "histogram_quantile(0.95, sum by (le, litellm_model_name) (rate(litellm_overhead_latency_metric_bucket{litellm_model_name=~\"$model\",api_provider=~\"$provider\",api_key_alias!=\"litellm-internal-health-check\"}[$window])))",
           "refId": "A",
           "legendFormat": "{{litellm_model_name}}",
           "hide": false,
@@ -2112,7 +2112,7 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le, model) (rate(litellm_request_queue_time_seconds_bucket{model=~\"$model\"}[$window])))",
+          "expr": "histogram_quantile(0.95, sum by (le, model) (rate(litellm_request_queue_time_seconds_bucket{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])))",
           "refId": "A",
           "legendFormat": "{{model}}",
           "hide": false,
@@ -2212,7 +2212,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (model) (rate(litellm_input_tokens_metric_total{model=~\"$model\"}[$window])) * 60",
+          "expr": "sum by (model) (rate(litellm_input_tokens_metric_total{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])) * 60",
           "refId": "A",
           "legendFormat": "{{model}}",
           "hide": false,
@@ -2298,7 +2298,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (model) (rate(litellm_input_cached_tokens_metric_total{model=~\"$model\"}[$window])) * 60",
+          "expr": "sum by (model) (rate(litellm_input_cached_tokens_metric_total{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])) * 60",
           "refId": "A",
           "legendFormat": "{{model}}",
           "hide": false,
@@ -2384,7 +2384,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (model) (rate(litellm_output_tokens_metric_total{model=~\"$model\"}[$window])) * 60",
+          "expr": "sum by (model) (rate(litellm_output_tokens_metric_total{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])) * 60",
           "refId": "A",
           "legendFormat": "{{model}}",
           "hide": false,
@@ -2470,7 +2470,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (model) (rate(litellm_output_reasoning_tokens_metric_total{model=~\"$model\"}[$window])) * 60",
+          "expr": "sum by (model) (rate(litellm_output_reasoning_tokens_metric_total{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])) * 60",
           "refId": "A",
           "legendFormat": "{{model}}",
           "hide": false,
@@ -2547,7 +2547,7 @@
       "id": 35,
       "type": "row",
       "title": "Cache",
-      "description": "Cache effectiveness. The request-level hit ratio is the headline; cache misses and provider cache reads explain it. Higher hit ratios mean cheaper, faster requests.",
+      "description": "Provider prompt-cache effectiveness — the caching layer that actually fires for coding-agent traffic (the stable prefix is read from the provider cache at ~10% of input price). The hit ratio is the headline; writes are the cost side, reads (Tokens row) the savings side.",
       "gridPos": {
         "x": 0,
         "y": 87,
@@ -2560,8 +2560,8 @@
     {
       "id": 36,
       "type": "stat",
-      "title": "Cache hit ratio (requests)",
-      "description": "Percentage of REQUESTS served without a proxy cache miss (1 − misses / requests), per model, over the selected window. This is a request-level measure of LiteLLM's exact-match proxy cache: a request only hits when an identical request was cached.\n\nDO NOT COMPARE with token-level caching: 'Cached input tokens/min' (Tokens row) and 'Provider cache reads' count TOKENS served from provider-side prompt caching. Token ratios are usually much higher — large prompts hit the provider cache even when the exact request never repeats. Both numbers can be correct at the same time.\n\nThresholds: red < 10%, yellow 10–30%, green > 30%.\nGOOD: Green — repeated identical requests are served from cache.\nBAD: Red — few exact repeats; normal for varied coding prompts, so read red as 'cache rarely applies', not as an outage.\n\nNOTE: Models with requests but no recorded misses compute to a literal 100%. If no model has any traffic (or proxy caching is disabled with no misses series), the panel shows 'no misses'.",
+      "title": "Provider cache hit ratio (input tokens)",
+      "description": "Share of INPUT TOKENS served from the provider-side prompt cache (cached reads / total input tokens), per model, over the selected window. This is the caching layer that actually fires for coding-agent traffic: the stable prefix (system prompt, tools, repo context) is read from the provider cache at ~10% of the input price. Expect high values (~90%) on this gateway.\n\nThresholds: red < 20%, yellow 20–50%, green > 50%.",
       "gridPos": {
         "x": 0,
         "y": 88,
@@ -2570,9 +2570,9 @@
       },
       "targets": [
         {
-          "expr": "1 - ((sum by (requested_model) (label_replace(rate(litellm_cache_misses_metric_total{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window]), \"requested_model\", \"$1\", \"model\", \"(.*)\")) OR (0 * sum by (requested_model) (rate(litellm_proxy_total_requests_metric_total{requested_model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])))) / sum by (requested_model) (rate(litellm_proxy_total_requests_metric_total{requested_model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])))",
+          "expr": "sum by (model) (rate(litellm_input_cached_tokens_metric_total{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])) / sum by (model) (rate(litellm_input_tokens_metric_total{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window]))",
           "refId": "A",
-          "legendFormat": "{{requested_model}}",
+          "legendFormat": "{{model}}",
           "hide": false,
           "datasource": {
             "type": "prometheus",
@@ -2585,7 +2585,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
-          "noValue": "no misses",
+          "noValue": "no traffic",
           "color": {
             "mode": "thresholds"
           },
@@ -2598,11 +2598,11 @@
               },
               {
                 "color": "yellow",
-                "value": 0.1
+                "value": 0.2
               },
               {
                 "color": "green",
-                "value": 0.3
+                "value": 0.5
               }
             ]
           }
@@ -2637,7 +2637,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (model) (rate(litellm_cache_misses_metric_total{model=~\"$model\"}[$window])) * 60",
+          "expr": "sum by (model) (rate(litellm_cache_misses_metric_total{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])) * 60",
           "refId": "A",
           "legendFormat": "{{model}}",
           "hide": false,
@@ -2713,8 +2713,8 @@
     {
       "id": 38,
       "type": "timeseries",
-      "title": "Provider cache reads (tok/min)",
-      "description": "Input tokens read from provider-side prompt caching per minute per model (e.g. Anthropic prompt cache, GLM context caching). These are tokens the upstream provider cached internally, avoiding re-processing charges. Higher is better.",
+      "title": "Provider cache writes (tok/min)",
+      "description": "Tokens written to the provider-side prompt cache per minute (cache-creation tokens), per model. Writes are billed as ordinary input tokens — this is the cost side of the caching story; the reads panel (Tokens row, 'Cached input tokens/min') is the savings side.\n\nNOTE: this provider (Huawei MaaS) reports cache READS but not cache-creation tokens — this panel stays empty by design and would light up only if a provider started reporting write-side tokens.",
       "gridPos": {
         "x": 16,
         "y": 88,
@@ -2723,7 +2723,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (model) (rate(litellm_provider_cache_read_input_tokens_metric_total{model=~\"$model\"}[$window])) * 60",
+          "expr": "sum by (model) (rate(litellm_input_cache_creation_tokens_metric_total{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])) * 60",
           "refId": "A",
           "legendFormat": "{{model}}",
           "hide": false,
@@ -2747,7 +2747,8 @@
             "lineWidth": 2,
             "fillOpacity": 10,
             "showPoints": "never"
-          }
+          },
+          "noValue": "provider reports no cache writes"
         },
         "overrides": [
           {
@@ -2823,7 +2824,7 @@
       },
       "targets": [
         {
-          "expr": "sum(litellm_spend_metric_total{model=~\"$model\"})",
+          "expr": "sum(litellm_spend_metric_total{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"})",
           "refId": "A",
           "legendFormat": "",
           "hide": false,
@@ -2889,7 +2890,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (model) (litellm_spend_metric_total{model=~\"$model\"})",
+          "expr": "sum by (model) (litellm_spend_metric_total{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"})",
           "refId": "A",
           "legendFormat": "{{model}}",
           "hide": false,
@@ -2975,7 +2976,7 @@
       },
       "targets": [
         {
-          "expr": "sum by (model) (rate(litellm_spend_metric_total{model=~\"$model\"}[$window])) * 60",
+          "expr": "sum by (model) (rate(litellm_spend_metric_total{model=~\"$model\",api_key_alias!=\"litellm-internal-health-check\"}[$window])) * 60",
           "refId": "A",
           "legendFormat": "{{model}}",
           "hide": false,
@@ -3161,6 +3162,266 @@
             "sum"
           ]
         }
+      }
+    },
+    {
+      "id": 45,
+      "type": "row",
+      "title": "Data lifecycle & router health",
+      "description": "Operational truth for the 1b/1d review fixes: deployment cooldowns (flat = the lone-deployment protection holding — any step means a bench fired), spend-log retention cleanup (the 1d job; appears after the first 04:00 UTC run), and callback logging failures (should stay 0).",
+      "gridPos": {
+        "x": 0,
+        "y": 125,
+        "w": 24,
+        "h": 1
+      },
+      "collapsed": false,
+      "panels": []
+    },
+    {
+      "id": 46,
+      "type": "stat",
+      "title": "Deployment cooldowns (time range)",
+      "description": "Times a deployment was benched by the router, per model, over the time range. Flat/none = the lone-deployment protection from the 1b review is holding (429s surface to clients but never bench the only deployment). Any value = a cooldown fired — investigate with the Errors row.",
+      "gridPos": {
+        "x": 0,
+        "y": 126,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (litellm_model_name) (increase(litellm_deployment_cooled_down_total[$__range]))",
+          "refId": "A",
+          "legendFormat": "{{litellm_model_name}}",
+          "hide": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "0",
+                  "color": "red"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "none — protection holding"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto"
+      }
+    },
+    {
+      "id": 47,
+      "type": "timeseries",
+      "title": "Spend-log retention cleanup",
+      "description": "The 1d retention job: cleanup runs by outcome (left axis, steps) and rows remaining beyond the 30-day window (right axis). Appears after the first 04:00 UTC run; flat rows-remaining near zero = the 30d window is being maintained.",
+      "gridPos": {
+        "x": 16,
+        "y": 126,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (outcome) (increase(litellm_spend_log_cleanup_runs_total[$__range]))",
+          "refId": "A",
+          "legendFormat": "run: {{outcome}}",
+          "hide": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "range": true
+        },
+        {
+          "expr": "max(litellm_spend_log_cleanup_rows_remaining)",
+          "refId": "B",
+          "legendFormat": "rows remaining",
+          "hide": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "req/min",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineInterpolation": "linear",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "glm-5.3"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#5794F2"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "deepseek-v4.1-flash-1017"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#FF9830"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 48,
+      "type": "stat",
+      "title": "Callback logging failures (time range)",
+      "description": "Failures of the Prometheus/logging callback pipeline over the time range. Should stay at 0/none — a value means metrics or spend logging dropped requests.",
+      "gridPos": {
+        "x": 8,
+        "y": 126,
+        "w": 8,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum(increase(litellm_callback_logging_failures_metric_total[$__range]))",
+          "refId": "A",
+          "legendFormat": "{{__name__}}",
+          "hide": false,
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "0",
+                  "color": "red"
+                }
+              }
+            }
+          ],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "noValue": "0 — healthy"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "last"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "orientation": "horizontal",
+        "textMode": "auto",
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto"
       }
     }
   ],

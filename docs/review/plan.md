@@ -104,4 +104,4 @@ the complete gate log reviewed, then the merge gate: merge `opencode-v2` →
 | 1f | ✓ `stage-1/1f-features.md` | ✓ 2026-12-12 (alerting skipped; hardening bundle; 3 skips confirmed) | ✓ 66c3171 | ✓ 169/0/1 out of 170; JSON logs live | ✓ approved 2026-12-12 |
 | 1g | ✓ `stage-1/1g-version.md` | ✓ 2026-12-14 (bump approved; stage close 2.2.0) | ✓ | ✓ v1.113.2 healthy; drift re-proven; 169/0/1; smoke 200 | ✓ approved 2026-12-14 — **Stage 1 CLOSED** |
 | 2a | ✓ `stage-2/2a-prometheus.md` | ✓ 2026-12-14 (v3.17.0; flag removed; rules → 2b) | ✓ 41b795c | ✓ v3.17.0 healthy; /-/reload 403; 169/0/1 | ✓ approved 2026-12-14 |
-| 2b | ✓ `stage-2/2b-grafana-dashboard.md` | pending review | — | — | — |
+| 2b | ✓ `stage-2/2b-grafana-dashboard.md` | ✓ 2026-12-15 (v13.4.0; lifecycle row; no rules; 22-expr exclusion; cache panels repurposed) | ✓ | ✓ 48 panels live; ratio 91.9%/78.5%; vision-verified; 168/0/2 | pending evidence review |
