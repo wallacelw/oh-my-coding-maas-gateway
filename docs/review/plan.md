@@ -57,7 +57,7 @@ bottom records every decision as phases pass.
 
 | Phase | Dossier | Scope | Starting points / fold-ins |
 |---|---|---|---|
-| 3a | `stage-3/3a-opencode-slim.md` | opencode 2.5.1 (current) + slim 3.0.8 → 3.0.9; config/preset review; unadopted v2 features (automations, worktrees, Code Mode, SDK) | Fold-ins: REFERENCE `lsp` wording fix; slim 3.0.9 bump; installed-skill dead links (SKILL.md side); websearch provider-agnostic conditional; slim installer `lsp:true` re-add quirk. |
+| 3a | `stage-3/3a-opencode-slim.md` | opencode 2.5.1 (current) + slim 3.0.8 → 3.0.9; config/preset review; unadopted v2 features (automations, worktrees, Code Mode, SDK) | Fold-ins: REFERENCE `lsp` wording fix; slim 3.0.9 bump; installed-skill dead links (SKILL.md side); websearch provider-agnostic conditional; slim installer `lsp:true` re-add quirk. **Deferred from 2b (2026-12-15): image-to-text-model handling** — opencode passes image attachments to text-only models (glm-5.3) and lets the API 400 ("unsupported content type: 'image_url'"); decide client-side guard/documentation here (config layers all verified correct in the 2b dossier). |
 | 3b | `stage-3/3b-claude-code.md` | Claude Code 2.1.326 → 2.1.331+; env/settings review; gateway-compat findings | — |
 | 3c | `stage-3/3c-codex.md` | Codex: not installed — install-or-not decision; config template + `/v1/responses` bridge review | Installing would also un-`--skip-codex` the validation baseline. |
 | 3d | `stage-3/3d-pi.md` | pi 1.4.0 → 1.6.0; models.json, compat knobs, LiteLLM-specific fixes | — |

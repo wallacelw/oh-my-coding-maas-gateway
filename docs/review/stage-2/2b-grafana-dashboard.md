@@ -238,3 +238,14 @@ cache-panel repurposes.
    The "Models Healthy" count keys on `litellm_model_name` (the model,
    not the format — 2 groups, not 4), so its value fluctuates with the
    last request per model. Both are honest signals; KEEP as-is.
+3. **Image-to-text-model 400 (user-raised pre-gate, 2026-12-15)**:
+   `litellm.BadRequestError: Huawei_maasException — message[569].content[0]
+   has unsupported content type: 'image_url'`. Diagnosed: an image was
+   attached to a **glm-5.3** (text-only) opencode session; Huawei
+   correctly rejected it; the gateway behaved as designed. All config
+   layers verified correct (catalog `supports_vision: false` for glm;
+   opencode template declares image input only for
+   deepseek-v4.1-flash-1017). opencode does not block image
+   attachments for text-only models — **deferred to 3a** (coding-tools
+   review) per the user's decision: fix client-side handling or
+   document there.
