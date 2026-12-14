@@ -261,7 +261,9 @@ config changes.
    Part / Event / UserMessage / Model / Provider + the `v2`
    subpath), the `Hooks` interface names/signatures, `PluginInput`,
    the `tool()` signature, and that the host still resolves the
-   `./server` + `./tui` subpath exports.
+   `./server` + `./tui` subpath exports. Also re-verify
+   `experimental.subagent_depth` semantics on host bumps
+   (experimental keys may change between releases).
 
 3. **`autoUpdate` (default true) — benign, keep**: TUI-only — a
    one-shot check 1.5 s after TUI setup (registry.npmjs.org, 4 s
@@ -288,3 +290,29 @@ config changes.
    only known reset (the reporter's one good boot was
    daemon-spawned); (d) track the issue. Do not treat a version
    change as a fix.
+
+## 8. Manual verification record (user, 2026-12-15)
+
+All manual tests pass (user-run in new sessions on the live config;
+checklist `docs/review/stage-3/3a-manual-tests.md`):
+
+- **T1 — image paste in a glm session**: no 400; the
+  save-and-delegate behavior works end-to-end. This was the one
+  evidence piece the session could not produce — the host-side fix
+  is now functionally verified, not just config-verified.
+- T2 explorer MCPs, T3 advisory→observer depth, T4 council report
+  (normal three-section format), T5 LSP, T6 compaction, T7 update
+  notices — all as expected.
+
+Cross-file consistency pass (2026-12-15, pre-gate): stale slim
+3.0.8 references fixed in REFERENCE.md + INSTALLATION.md; the Image
+Analysis Workflow section synced with the verified behavior
+(`image_routing` now explicit; the PDF/uri/tool-media limitation
+documented; the glm text-only modalities declaration documented as
+load-bearing, with the future-model rule). CHANGELOG 3.0.8 mentions
+are historical records — correctly untouched.
+
+Post-sync validation re-run: **169 passed, 0 failed, 1 warning out
+of 170** — identical to the Stage-2-close baseline; the transient
+168/0/2 reading during implementation was the documented health-probe
+pattern, not a regression.

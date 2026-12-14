@@ -658,10 +658,10 @@ determines routing.
 
 ### Plugin: oh-my-opencode-slim
 
-`oh-my-opencode-slim` (v3.0.8) installed via `bunx oh-my-opencode-slim@3.0.8 install --no-tui`. The slim installer owns the `plugins` entry in `opencode.json` (the repo template carries no plugin pin). Provides:
+`oh-my-opencode-slim` (v3.0.9) installed via `bunx oh-my-opencode-slim@3.0.9 install --no-tui`. The slim installer owns the `plugins` entry in `opencode.json` (the repo template carries no plugin pin). Provides:
 
 - **2 presets** — control routing (proxy vs direct) and model selection
-- **8 agents** — orchestrator, oracle, council, librarian, explorer, designer, fixer, observer
+- **8 agents** — orchestrator, oracle, council, librarian, explorer, designer, fixer, observer (explorer carries the plugin-default MCPs `context7` + `gh_grep` — docs and GitHub search)
 - **Council** — 3 councillors running in parallel for consensus decisions
 - **Model chains** — the plugin supports primary + fallback chains per agent, but our config uses single-model assignments with client-side fallback disabled (`fallback.enabled: false`); agents always run on their configured model
 - **Image analysis** — pasting a screenshot auto-routes it to the observer agent for visual analysis (see Image Analysis Workflow below)
@@ -726,21 +726,32 @@ agent automatically:
    main context window.
 2. The plugin nudges delegation to @observer.
 3. Observer (deepseek-v4.1-flash-1017) interprets the image — screenshots,
-   PDFs, diagrams — OCR-extracts exact text, and returns structured
+   diagrams, photos — OCR-extracts exact text, and returns structured
    observations to the orchestrator.
 
-`image_routing` is omitted from the config and auto-resolves to "auto"
-when observer is enabled. If all deepseek-v4.1-flash-1017 deployments fail,
-vision is lost — observer fails fast rather than falling back to a blind
-glm model (by design). Zero cost in text-only sessions: nothing runs
-unless an image is pasted.
+`image_routing` is set to `"auto"` explicitly (the same behavior the key
+auto-resolves to when omitted with observer enabled). If all
+deepseek-v4.1-flash-1017 deployments fail, vision is lost — observer
+fails fast rather than falling back to a blind glm model (by design).
+Zero cost in text-only sessions: nothing runs unless an image is pasted.
 
-Image input is declared to opencode via `"modalities": { "input": ["text", "image"] }`
-on the deepseek-v4.1-flash-1017 model entries in `opencode.json` (both provider
-blocks). The `attachment` field does not work for this — opencode's read
+The interception covers pasted inline-byte images (PNG/JPEG/GIF/WebP)
+only — uri-referenced files, PDFs, and tool-produced media stay inline
+(a pasted PDF into a glm session still 400s; paste images, not PDFs).
+
+Modalities are load-bearing on **both** models. Image input is declared
+to opencode via `"modalities": { "input": ["text", "image"] }` on the
+deepseek-v4.1-flash-1017 model entries in `opencode.json` (both provider
+blocks) — the `attachment` field does not work for this; opencode's read
 tool checks `capabilities.input.image`, populated only from
-`modalities.input`. Without it, the read tool refuses images and the
-observer degrades to external OCR.
+`modalities.input`, and without it the read tool refuses images and the
+observer degrades to external OCR. Conversely, glm-5.3 declares
+`"modalities": { "input": ["text"], "output": ["text"] }` on both
+provider blocks: opencode defaults modality-undeclared models to
+`capabilities.input: ["text", "image"]`, which would report glm as
+vision-capable and keep pasted images inline (→ the upstream 400 this
+workflow exists to avoid). **Any future non-vision model must declare
+text-only modalities the same way** (see the models.sh catalog note).
 
 ### Council
 
