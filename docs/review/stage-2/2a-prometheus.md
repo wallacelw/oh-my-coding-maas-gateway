@@ -1,6 +1,6 @@
 # Stage 2a — Prometheus (dossier)
 
-Status: **FOR REVIEW** — gate 2a
+Status: **IMPLEMENTED — awaiting evidence gate** (decisions 2026-12-14)
 Built: 2026-12-14 · branch `opencode-v2` @ `eab90da` (VERSION 2.2.0)
 
 ## Evidence base
@@ -87,3 +87,22 @@ Prometheus); a sample query through the API (`/api/v1/query`).
 2. **2a-5**: remove `--web.enable-lifecycle`?
 3. **2a-2**: recording rules — defer the design to 2b (recommended),
    none, or a minimal set now?
+
+## 5. Gate decisions & implementation record (2026-12-14)
+
+**Decisions (user):** approved all — v3.17.0 bump, lifecycle-flag
+removal, recording rules deferred to 2b.
+
+**Implemented:** `docker-compose.yml` — image pin
+`prom/prometheus:v3.16.0` → `v3.17.0`; `--web.enable-lifecycle`
+removed from the command list.
+
+**Validation evidence (2026-12-14):**
+
+- Running image `prom/prometheus:v3.17.0 Up (healthy)`; both scrape
+  targets up (`litellm: 1`, `prometheus: 1`); TSDB volume preserved
+  (2,760 series in the head).
+- The lifecycle endpoint is gone: `POST /-/reload` → **HTTP 403**
+  (previously it reloaded).
+- `./scripts/05_validate.sh --skip-codex` → **169 passed, 0 failed,
+  1 warning out of 170** (the known rea BYO-engines note).
