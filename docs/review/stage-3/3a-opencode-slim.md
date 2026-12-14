@@ -150,6 +150,21 @@ already applied (`61ced71`).
   them — its intended default `[context7, gh_grep]` now applies to
   the explorer agent; verified in `DEFAULT_AGENT_MCPS`). The doctor
   runs clean post-fix.
+- **backgroundJobs review (gate question, 2026-12-15)**: removal
+  verified correct and complete. The managed lifecycle (slim's own
+  background-job session pool: per-agent caps, wall-clock timeouts,
+  wake policies, pruning) was retired with the v2-native rework —
+  `maxSessionsPerAgent` is on `REMOVED_MANAGED_KEYS` and
+  schema-invalid (`"not": {}`) **already in 3.0.8** (the key was
+  dead the whole 3.0.8 pin; the 3.0.9 doctor only made it visible).
+  The block's only valid key is `mode` ("native" default | "off"),
+  and omission = `"native"` = the desired behavior — so **no
+  `backgroundJobs` block at all** is the correct default-first end
+  state (adding `mode: "native"` explicitly would be redundant).
+  Default workflow (verified): OpenCode owns the child Job
+  lifecycle natively; slim adds `task_status` / `task_cancel` /
+  `task_reply` / `task_report` + per-session preset routing — the
+  exact mode this review session runs in.
 - Live: plugin @3.0.9 active; the live configs carry every change
   (glm modalities, subagent_depth 2, lsp true, image_routing auto).
 

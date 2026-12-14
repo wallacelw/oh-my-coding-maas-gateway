@@ -666,7 +666,7 @@ determines routing.
 - **Model chains** — the plugin supports primary + fallback chains per agent, but our config uses single-model assignments with client-side fallback disabled (`fallback.enabled: false`); agents always run on their configured model
 - **Image analysis** — pasting a screenshot auto-routes it to the observer agent for visual analysis (see Image Analysis Workflow below)
 - **Websearch** — zero-key search via tinyfish (`websearch: {provider: "tinyfish"}` in `opencode.json`), allowed by the ordered `permissions` array entry `{action: "websearch", resource: "*", effect: "allow"}`. A paid provider (exa/tavily/firecrawl/parallel) can be added later via its env var.
-- **Background orchestration** — native in opencode v2 (background subagents, job board, wake scheduler). No environment variable is needed; the old background-subagents export is gone (03a strips the two legacy opencode env exports from `~/.bashrc`).
+- **Background orchestration** — native in opencode v2 (background subagents, job board, wake scheduler). No environment variable is needed; the old background-subagents export is gone (03a strips the two legacy opencode env exports from `~/.bashrc`). Slim's `backgroundJobs` block is omitted from the config: its only valid key is `mode`, and the default `"native"` has OpenCode own the child Job lifecycle while Slim adds the `task_status` / `task_cancel` / `task_reply` / `task_report` tools (plus per-session preset routing). The old managed-lifecycle keys (`maxSessionsPerAgent`, timeouts, wake policies) are retired and schema-invalid — the host's native lifecycle replaced them.
 
 ### Presets
 
