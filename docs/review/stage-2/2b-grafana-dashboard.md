@@ -80,19 +80,98 @@ as the deliberate conclusion of the 2a deferral.
 `$model`/`$provider`/`$window`, 30 s refresh, now-1h default — sound;
 fully reviewed in 2c (exploration UX).
 
-## 4. Implementation & validation plan (approved items only)
+## 4. Panel calculation audit (user-requested, 2026-12-15)
+
+Method: every expression checked against the **v1.113.2 metric
+semantics from source** (`prometheus.py`, label schemas, the docs'
+Prometheus page) plus live spot-checks (label values, series samples,
+cross-computed ratios). Full evidence in the research notes; findings:
+
+### 2b-6 [PROPOSE — FIX] Standardize the health-check exclusion (18 panels)
+
+Every background health check is a **real upstream LLM call** tagged
+`api_key_alias="litellm-internal-health-check"` (source-confirmed;
+~46 requests/hour at our settings, $0.034/day of spend). The dashboard
+excludes that alias on 12 panels but **not on 18 others**:
+
+- **RPS / RPM inflated ~13%** (46 req/h vs ~0.097 rps real traffic)
+- **Spend panels carry phantom health-check spend** (Spend time-range,
+  Total cost, Cost per model, Spend rate)
+- **Token panels** include probe tokens (Input/Cached/Output/Reasoning
+  tokens/min, TPM, TPM by model)
+- **The six P95 latency panels are biased downward** — the fast tiny
+  probes are real histogram samples (the buckets carry the alias
+  label, so they are excludable)
+- Cache misses/min (probes are "misses" of the unused response cache)
+
+Fix: add the exclusion to all request/spend/token/latency panels.
+(Panels that *cannot* carry the label are correct as-is: Models
+Healthy, Deployment state, Active Requests, the RPM/TPM limit gauges.)
+
+### 2b-7 [PROPOSE — FIX] The cache panels measure the wrong layer
+
+Two findings from the source semantics:
+
+1. **"Cache hit ratio (requests)" uses `litellm_cache_misses_metric` —
+   LiteLLM's *response cache*, which this deployment deliberately does
+   not run (1e)**. With no response cache, every request logs
+   `cache_hit=False` → the panel shows a meaningless ~0% "hit ratio".
+   The real caching for this traffic is the **provider prompt cache**
+   (~90% of input tokens served from cache reads). Fix: repurpose the
+   panel to the documented provider-cache ratio:
+   `sum by (requested_model) (rate(litellm_input_cached_tokens_metric_total{…}[$window])) / sum by (requested_model) (rate(litellm_input_tokens_metric_total{…}[$window]))`.
+2. **"Cached input tokens/min" and "Provider cache reads (tok/min)" are
+   duplicates** — `litellm_input_cached_tokens_metric` (documented) and
+   `litellm_provider_cache_read_input_tokens_metric` (undocumented alt
+   path) carry identical values in our traffic. Fix: keep the
+   documented one; repurpose the other to **provider cache WRITES**
+   (`litellm_input_cache_creation_tokens_metric_total` — the
+   cache-creation tokens, the cost side of the caching story).
+
+### 2b-8 [KEEP — verified correct] The remaining calculations
+
+- **Label dimensions**: `requested_model` = model group,
+  `litellm_model_name`/`model` = the deployment model — in this
+  topology all three carry identical values, so the `$model` filter
+  works across every panel (verified live).
+- **Models Healthy**: `deployment_state == 0` = healthy per the docs
+  (0/1/2 = healthy/partial/complete outage) ✓.
+- **Error % / Errors by model / 429s / status codes**: the
+  deployment failure/success ratio matches the source semantics
+  (per-deployment upstream responses; invalid-key 401s excluded
+  upstream by LiteLLM itself) ✓.
+- **The six P95 panels**: correct `histogram_quantile` over
+  `rate(_bucket)`, units seconds (including `overhead_latency` — its
+  source docstring says ms but the stored value is seconds) ✓.
+- **Active Requests**: `litellm_in_flight_requests` is a label-less
+  global gauge (all HTTP requests in flight) — correct as a global
+  stat ✓.
+- **RPM/TPM by model, Deployment RPM/TPM limits**: `rate() * 60` ✓ and
+  the config-declared limit gauges ✓.
+- **Spend by tool / × model**: `increase($__range)` with exclusion ✓.
+
+## 5. Implementation & validation plan (approved items only)
 
 | Item | Touches |
 |---|---|
 | 2b-1 | docker-compose.yml image pin |
 | 2b-3 | configs/grafana/dashboards/main.json (new row + 3 panels) |
+| 2b-6 | main.json — exclusion added to 18 panels' expressions |
+| 2b-7 | main.json — cache-hit-ratio panel repurposed to the provider prompt-cache ratio; the duplicate panel repurposed to provider cache writes |
 
 Validation: compose recreate (v13.4.0 healthy); dashboard re-renders —
 screenshot capture (the `07_dashboard_shots.sh` helper) with vision
-verification of the new row; existing panels unaffected; 05 full pass.
+verification of the new row and the fixed panels; RPS spot-check
+before/after the exclusion (expect the ~13% health-check inflation
+gone); the provider-cache-ratio panel shows ~90% (not ~0%);
+`./scripts/05_validate.sh --skip-codex` full pass.
 
-## 5. Questions for this gate
+## 6. Questions for this gate
 
 1. **2b-1**: approve the v13.4.0 bump?
 2. **2b-3**: add the 3-panel "Data lifecycle & router health" row?
 3. **2b-4**: confirm no recording rules (closes the 2a deferral)?
+4. **2b-6**: apply the health-check exclusion standardization (18
+   panels)?
+5. **2b-7**: repurpose the two cache panels (provider prompt-cache
+   ratio + cache writes)?
