@@ -1,5 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "lsp": true,
   "model": "LiteLLM/glm-5.3",
   "small_model": "LiteLLM/deepseek-v4.1-flash-1017",
   "provider": {

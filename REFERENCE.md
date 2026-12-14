@@ -638,8 +638,11 @@ startup: `CHOWN`, `SETUID`, `SETGID`, `DAC_OVERRIDE`, `FOWNER`.
 
 opencode connects to LiteLLM via the OpenAI Chat Completions API. The
 `oh-my-opencode-slim` plugin (installed via `bunx`) configures 2 presets and
-agent→model mappings. opencode v2 (floor 2.3.0) dropped language servers, so
-the config carries no language-server key; MCP servers live under `mcp.servers`.
+agent→model mappings. opencode v2's built-in language servers are enabled
+with `lsp: true` (set explicitly in the template — the schema: "Enable
+built-in language servers or configure server overrides"; the slim
+installer also enables it, so the explicit key ends the per-install
+config rewrite); MCP servers live under `mcp.servers`.
 
 ### Config Files
 

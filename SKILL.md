@@ -44,7 +44,8 @@ If installed elsewhere, locate the repo by finding the directory that
 contains `scripts/05_validate.sh`. This skill file is copied on its own when
 installed (install-skill.sh copies only SKILL.md); the `REFERENCE.md` and
 `INSTALLATION.md` links below point to those files in the repo root, not to
-siblings of the installed copy.
+siblings of the installed copy. The key commands and flags are inlined in
+this file — the links are for the full reference when the repo is present.
 
 ## Available Scripts
 
