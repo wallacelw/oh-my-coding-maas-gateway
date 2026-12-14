@@ -206,3 +206,8 @@ Reactive levers (documented; apply only if observed): compaction
 skill's description mis-routes; `freshForIndependentWork: true` if
 stale-sessionID delegation bleeds context across deliverables;
 `update: "disable"` if notices are noise.
+
+Manual test checklist (user-side, default-state verification):
+`docs/review/stage-3/3a-manual-tests.md` — T1 (real image paste
+through the fixed config) is the one evidence piece this session
+cannot produce.
