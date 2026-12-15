@@ -173,6 +173,7 @@ if [ -f "$CLAUDE_SETTINGS" ]; then
       --argjson new "$NEW_SETTINGS_BLOCK" '
       (($old[0] // {}) * ($new // {}))
       | del(.env.ANTHROPIC_API_KEY, .env.ANTHROPIC_SMALL_FAST_MODEL)
+      | del(.modelOverrides["claude-sonnet-4-5[1m]"])  # retired anchor — its presence in the table triggers the retirement warning
       | .modelPicker.options = (
           ($new.modelPicker.options // []) + (
             ($old[0].modelPicker.options // [])
