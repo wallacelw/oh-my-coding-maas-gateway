@@ -116,23 +116,40 @@ LiteLLM's claude_non_anthropic_models tutorial + client_setup), the
    names AUTH_TOKEN, and API_KEY carries interactive
    approval-prompt semantics. We currently set ANTHROPIC_API_KEY →
    switch proposed.
-5. **The cost trade-off (measured + officially confirmed)**: the
-   native anthropic endpoint **accepts `cache_control` but delivers
-   no cache discounts** — two identical 2,021-token requests both
-   billed at full input price ($0.00284 = 2021 × 1.4e-06 exactly;
-   zero cache_creation/cache_read), while the OpenAI side of the
-   same model bills ~86–90% of warm prefixes at the cache-read rate
-   (the bare-name translation request rode it: ~12.8k of 14.8k
-   tokens discounted). **The official docs confirm this is by
-   design, not a gap**: `cache_control` is not a documented request
-   parameter (the `system` param is string-form only), and the
-   documented usage fields carry cache counters that return 0.
-   Practical impact: the claude path pays
-   **~10× the per-request prefix cost** vs opencode/codex for the
-   same model (~$0.028 vs ~$0.003 per warm request at the ~20k
-   prefix) — the price of native protocol + signed thinking.
-   Documented as a TOOLS.md limitation; acceptable for a secondary
-   tool, worth knowing for heavy use.
+5. **The caching picture (council-reviewed 2026-12-16 — the earlier
+   "not possible / by design" claim FALSIFIED)**: the MaaS
+   anthropic endpoint **does** support explicit prefix caching.
+   Confirmed directly (bypassing the gateway): with `cache_control`
+   on the **system array-block** and a prefix **above the
+   ~2,048-token minimum** (the original probe's 2,021 tokens was
+   below it — the fatal confound the council isolated), a repeat
+   request read 3,264 of 3,268 input tokens from cache at
+   cache-read billing (2.65e-07/token vs 1.4e-06 full input).
+   Caching is **explicit only** (no automatic caching — tested),
+   and, as tested, **not honored on message content-blocks**
+   (system-block works; message-block did not — inverted from
+   expectation). `cache_creation_input_tokens` is never populated
+   (writes invisible in usage); `cache_read_input_tokens` reports
+   correctly. The official docs omit `cache_control` from the
+   request schema — docs lag the implementation. **The real
+   limitation is the gateway**: LiteLLM's anthropic-transform
+   **strips `cache_control` on the wire** — proven by the
+   cold-prefix pair through LiteLLM only (no write, no read, full
+   price both) vs the direct-warmed prefix (LiteLLM reads it at
+   cache-read billing). Gateway requests can read caches warmed
+   out-of-band but never write one — so Claude Code traffic pays
+   full input price on every request (two consecutive `claude -p`
+   runs both ~1.3e-06/token; ~10× the per-request prefix cost vs
+   the OpenAI-side paths). **Candidate fix**: the documented
+   LiteLLM native `/v1/messages` passthrough
+   (`model_info.supported_endpoints` opt-in — forwards the
+   Anthropic body unchanged, breakpoints intact) — requires its
+   own empirical validation (cold-prefix write test through the
+   passthrough) before adoption; decision pending. Also flagged by
+   the council: the claude-* deployments advertise
+   `supports_prompt_caching: true` + a cache-read cost that the
+   gateway path never exercises — reconcile after the fix
+   decision.
 6. **`reasoning_effort` is officially documented on this endpoint —
    for BOTH models, with different semantics than the OpenAI
    side**: glm `low` = lightweight / `high` = enhanced / `max` =
@@ -156,10 +173,12 @@ LiteLLM's claude_non_anthropic_models tutorial + client_setup), the
   Code's documented auto-retry strips rejected signatures, and
   `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1` is the escape
   hatch if signature-400s recur. Nothing to configure.
-- **Prompt caching**: `cache_control` is accepted natively (not
-  dropped by translation) but MaaS's anthropic endpoint delivers
-  no cache discounts (§1a.5) — full input price per request. Do not
-  use `LITELLM_ENABLE_ANTHROPIC_PROMPT_CACHING` (Anthropic/Bedrock
+- **Prompt caching**: the endpoint supports explicit caching
+  (§1a.5, council-corrected 2026-12-16); the gateway transform
+  strips the breakpoints — no caching benefit through LiteLLM
+  today, full input price per request. The native-passthrough fix
+  is the candidate (decision pending). Do not use
+  `LITELLM_ENABLE_ANTHROPIC_PROMPT_CACHING` (Anthropic/Bedrock
   first-party only). Leave the attribution block default.
 - **`compatibility.cacheFormat`**: **not applicable** — an
   opencode-only concept; Claude Code has no analogue.
