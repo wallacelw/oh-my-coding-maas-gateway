@@ -346,3 +346,23 @@ council procedure (3 seats + synthesis, unanimous) — the seats'
 falsification (the ~2,048-token minimum + the LiteLLM transform
 were both causal), and the user's skepticism ("is it really
 confirmed?") was vindicated at every step.
+
+**Send-back round 2 (user's interactive tests, 2026-12-16):**
+- The retired-model warning persisted in the TUI: the 03c merge had
+  cleaned the stale env keys but not the stale `modelOverrides`
+  key (`claude-sonnet-4-5[1m]` survived alongside the new anchor —
+  Claude Code warns about a retired ID being present in the table
+  regardless of the active model). Fixed: the merge now dels the
+  retired key; the live settings carry exactly the two intended
+  anchors. (My earlier verification ran via `claude -p`, which
+  never renders the banner — a verification gap the user's manual
+  test closed.)
+- The `/model` picker was noisy: built-in Anthropic models (Fable
+  5.2 with misleading Anthropic list prices), bare-name
+  gateway-discovered rows (the wrong route: translation path, no
+  caching), and duplicate alias/override rows. Fixed with the
+  documented allowlist: `availableModels:
+  ["claude-glm-5.3", "claude-deepseek-v4.1-flash-1017"]` —
+  restricts selection to the gateway models and hides everything
+  else from the picker; the aliases still resolve in-list for
+  subagents.

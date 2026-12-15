@@ -141,6 +141,7 @@ NEW_SETTINGS_BLOCK=$(jq -n \
   --arg sonnet_anchor "claude-sonnet-5-5[1m]" \
   --arg haiku_anchor "claude-haiku-4-5[1m]" \
   '{
+    availableModels: [$model, $fast_model],
     env: {
       ANTHROPIC_BASE_URL: $base_url,
       ANTHROPIC_AUTH_TOKEN: $api_key,
