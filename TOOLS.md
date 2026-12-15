@@ -204,6 +204,9 @@ updates via `update.sh` / `claude update`).
 - **No web search** — Anthropic server-side only, off behind gateways;
   `WebFetch` works for known URLs; a search MCP server is the
   documented path if ever needed.
+- **Auto mode is disabled** (a side effect of the model allowlist) —
+  the permission-classifier convenience is unavailable; manual
+  permission prompts work normally.
 - **No per-model image declaration** (unlike opencode `modalities` /
   codex `input_modalities`): pasting an image into a glm session
   inlines it → the upstream 400, and the refused image **poisons

@@ -943,6 +943,20 @@ Claude Code only recognizes model IDs it knows, or IDs that appear as values
 in `modelOverrides` — unknown `claude-*` IDs hit the unrecognized-model path
 (per-session warnings, version-dependent refusals). `03c` writes:
 
+- `availableModels: ["claude-glm-5.3", "claude-deepseek-v4.1-flash-1017"]`
+  — the model allowlist: restricts selection to the gateway models and
+  **hides everything else from the `/model` picker** (built-in Anthropic
+  models with misleading list prices, bare-name gateway rows that would
+  route through the lossy translation path). The `opus`/`sonnet`/`haiku`
+  aliases still resolve in-list, so subagents and background tasks work.
+- `modelPicker` with `replaceBuiltInOptions: true` — the picker shows only
+  the Default row + the two labeled gateway rows (verified in the TUI);
+  without it the alias/override and discovered rows clutter the list.
+- **Auto mode is disabled in this deployment** (observed after the
+  allowlist): the permission-classifier convenience is unavailable —
+  manual permission prompts work normally. If ever wanted,
+  `CLAUDE_CODE_AUTO_MODE_MODEL` pointing at a gateway model is the
+  candidate lever (untested).
 - `modelOverrides`: `claude-sonnet-5-5[1m]` → `claude-glm-5.3`,
   `claude-haiku-4-5[1m]` → `claude-deepseek-v4.1-flash-1017`. The `[1m]`
   anchors match the models' real 1M-token context windows; requests always

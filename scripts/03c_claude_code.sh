@@ -154,7 +154,7 @@ NEW_SETTINGS_BLOCK=$(jq -n \
       CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL: "1"
     },
     modelOverrides: {($sonnet_anchor): $model, ($haiku_anchor): $fast_model},
-    modelPicker: {options: [
+    modelPicker: {replaceBuiltInOptions: true, options: [
       {model: $model, label: "GLM 5.3 (LiteLLM)", description: "Flagship reasoning model via the LiteLLM gateway", behavesAs: $sonnet_anchor},
       {model: $fast_model, label: "DeepSeek Flash (LiteLLM)", description: "Fast model via the LiteLLM gateway", behavesAs: $haiku_anchor}
     ]}

@@ -365,4 +365,10 @@ confirmed?") was vindicated at every step.
   ["claude-glm-5.3", "claude-deepseek-v4.1-flash-1017"]` —
   restricts selection to the gateway models and hides everything
   else from the picker; the aliases still resolve in-list for
-  subagents.
+  subagents. **Round 3 (user TUI-verified)**: `modelPicker
+  replaceBuiltInOptions: true` completes the cleanup — the picker
+  shows exactly the Default row + the two labeled gateway rows.
+  Side effect documented: **auto mode is disabled** (the
+  permission-classifier convenience — manual prompts work
+  normally; `CLAUDE_CODE_AUTO_MODE_MODEL` is the untested
+  re-enable lever).
