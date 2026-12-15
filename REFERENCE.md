@@ -2,7 +2,9 @@
 
 Reference documentation for both humans and agents. For the install procedure and per-script details, see **[INSTALLATION.md](./INSTALLATION.md)**. For operational tasks (health checks, recovery, debugging), see
 **[SKILL.md](./SKILL.md)**. For a human-friendly overview, see
-**[README.md](./README.md)**.
+**[README.md](./README.md)**. For a capability-and-limitation comparison of
+the coding tools (opencode standalone vs + slim plugin, Codex, Claude Code,
+Pi), see **[TOOLS.md](./TOOLS.md)**.
 
 ---
 

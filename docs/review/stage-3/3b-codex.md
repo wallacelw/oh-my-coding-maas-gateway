@@ -234,3 +234,10 @@ catalog row).
 re-run); glm default effort `high` (turn_context, own session);
 deepseek effort ignored (provider-verified); glm+image no 400
 (path-referenced, view_image gated); deepseek+image vision works.
+
+6. **TOOLS.md created (user directive, 2026-12-15)**: a root-level
+   capability-and-limitation comparison of the stack's coding tools —
+   opencode standalone, opencode + slim, and Codex fully populated
+   from the verified 3a/3b evidence; Claude Code and Pi as marked
+   placeholders that fill in at their stage reviews (3c/3d). Linked
+   from REFERENCE.md.
