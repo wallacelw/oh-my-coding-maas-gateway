@@ -1,7 +1,7 @@
 # Stage 3b — Codex CLI (dossier)
 
-Status: **FOR REVIEW** — gate 3b
-Built: 2026-12-15 · branch `opencode-v2` @ `9d0db56` (VERSION 2.3.0)
+Status: **IMPLEMENTED — awaiting evidence gate** (decisions 2026-12-15)
+Built: 2026-12-15 · branch `opencode-v2` @ `66c5933` (VERSION 2.3.0)
 User order (2026-12-15): opencode → **codex** → claude → pi; install-to-test
 approved and executed.
 
@@ -122,3 +122,48 @@ deprecation warnings, payload as decided (§1.3 numbers);
    `[agents] enabled = false` deprecation fix?
 2. **3b-3**: REA in codex — (a) keep as-is, (b) disable by default
    (recommended), or (c) unregister?
+
+## 5. Gate decisions & implementation record (2026-12-15)
+
+**Decisions (user):**
+- **3b-1/3b-2 approved**: keep codex; apply the deprecation fix.
+- **3b-3 — user directive (beyond the offered options)**: *"the mcp
+  list and the skill list should be added only later in the following
+  stages, the scripts for adding skills and mcps will be able to
+  install to all coding tools as well as unistall"* — tool installs
+  stay **lean**; bundles are a separate later layer; 04 must gain
+  per-tool install AND uninstall. Recorded as a stage-4 fold-in
+  (plan.md 4b row).
+
+**Implemented:**
+- `configs/codex/config.toml.template`: `[features] multi_agent =
+  false` → `[agents] enabled = false` (comment updated; same
+  semantics — subagent tools off, MaaS rejects namespace tools).
+- **Lean codex (live)**: `[mcp_servers.drawio]` + `[mcp_servers.rea]`
+  removed from `~/.codex/config.toml`;
+  `~/.codex/skills/{drawio,oh-my-coding-maas-gateway}` removed.
+  03b re-run → "Config unchanged — skipping write" (template ↔ live
+  byte-agreement; idempotency proven).
+- **Validator per-tool-optional semantics** (`05_validate.sh`):
+  H2/H3 — registered tools are verified (MCP + skill; a registered
+  MCP with a missing skill fails as a bundle inconsistency);
+  cleanly-absent tools **pass** with an optional-per-tool note.
+  H4 — companion skill per-tool optional (the partial-install fail is
+  gone: per-tool presence is deliberate). H7 — rea doctor `absent`/
+  `missing` states pass (lean); `stale`/broken still fail.
+- REFERENCE: codex section (subagent policy, lean bundles note with
+  the measured cost context), Agent Tool Bundles section (per-tool
+  optional semantics).
+
+**Validation evidence (2026-12-15):**
+- `codex exec` smoke: **0 deprecation warnings** (was 2/run);
+  payload **2,930 tokens** (was 201,355 — the ~198k MCP-schema tax
+  eliminated; codex base ≈ 3k).
+- `./scripts/05_validate.sh` (no skips) → **181 passed, 0 failed,
+  1 warning out of 182** (the known rea BYO note). Check count
+  187→182: bundle checks no longer emit for an unregistered tool —
+  the documented check-count bookkeeping drift (4b fold-in).
+- rea doctor states: codex `missing` (lean, passes); opencode/pi/
+  claude aligned in the validator's PATH-judged environment.
+- opencode/pi/claude registrations untouched (verified by H2/H3
+  passes for those tools).

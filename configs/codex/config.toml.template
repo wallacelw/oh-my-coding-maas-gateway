@@ -11,8 +11,10 @@
 # bridging to Chat Completions. Codex CLI rejects overriding the reserved
 # openai provider, so we use a custom provider with env_key instead.
 #
-# The multi_agent feature is disabled because it sends type: "namespace" tools
-# that Huawei MaaS does not support (only type: "function" is accepted).
+# Subagent tools are disabled ([agents] enabled = false — replaces the
+# deprecated [features].multi_agent key) because multi-agent mode sends
+# type: "namespace" tools that Huawei MaaS does not support (only
+# type: "function" is accepted).
 #
 # Config is written to ~/.codex/config.toml
 # The API key is read from the LITELLM_CODEX_API_KEY environment variable,
@@ -32,5 +34,5 @@ base_url = "http://127.0.0.1:4000/v1"
 env_key = "LITELLM_CODEX_API_KEY"
 wire_api = "responses"
 
-[features]
-multi_agent = false
+[agents]
+enabled = false

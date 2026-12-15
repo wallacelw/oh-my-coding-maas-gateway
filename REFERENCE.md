@@ -173,10 +173,14 @@ supports it.
 
 ## Agent Tool Bundles
 
-`04_skills_mcps.sh` installs two optional bundles (default-on, soft-fail)
-alongside the companion skill into every detected coding agent. Versions are
-pinned in `helpers/versions.sh` (`REA_AGENTS_VERSION`, `DRAWIO_MCP_VERSION`,
-`NODE_MCP_MIN_VERSION`).
+`04_skills_mcps.sh` installs two optional bundles (soft-fail) alongside
+the companion skill into coding agents. **Bundles are per-tool optional**
+(user directive 2026-12-15): a tool with no registration is a deliberate
+lean install, not an error — the validator (05, section H) verifies each
+registered tool and passes cleanly-absent tools. Tool installs (03a–03d)
+stay lean; bundles are added on demand via 04 (per-tool uninstall arrives
+with the stage-4 04 rework). Versions are pinned in `helpers/versions.sh`
+(`REA_AGENTS_VERSION`, `DRAWIO_MCP_VERSION`, `NODE_MCP_MIN_VERSION`).
 
 | Bundle | MCP server | Skill | What it does |
 |--------|-----------|-------|--------------|
@@ -790,7 +794,7 @@ to Huawei MaaS's OpenAI endpoint.
 
 | File | Purpose |
 |------|---------|
-| `~/.codex/config.toml` | Model provider config, default model, feature flags, MCP servers (`[mcp_servers.*]` — REA, drawio) |
+| `~/.codex/config.toml` | Model provider config, default model, subagent policy, MCP servers (`[mcp_servers.*]`) when installed via 04_skills_mcps.sh |
 | `~/.codex/model_catalog.json` | Model metadata (context window, max tokens, reasoning levels) |
 | `~/.codex/.env` | API key (`LITELLM_CODEX_API_KEY=sk-...`), auto-loaded by Codex CLI |
 
@@ -815,10 +819,20 @@ Why a custom provider:
 - The `env_key` field lets Codex CLI read the API key from `~/.codex/.env`
   automatically (via dotenvy), no shell exports needed.
 
-### Feature Flags
+### Subagent Policy
 
-- `multi_agent = false` — disabled because it sends `type: "namespace"` tools
-  that Huawei MaaS rejects (only `type: "function"` is accepted).
+- `[agents] enabled = false` — subagent tools disabled because multi-agent
+  mode sends `type: "namespace"` tools that Huawei MaaS rejects (only
+  `type: "function"` is accepted). Replaces the deprecated
+  `[features].multi_agent = false` key (codex 0.177.4 warns on it).
+
+### Bundles (skills + MCP servers)
+
+Lean install: 03b writes no MCP registrations and no skills — bundles
+are per-tool optional, added later via `04_skills_mcps.sh`. Measured
+context: REA's 263 tool schemas add ~195k tokens to every codex request
+(the provider prompt-cache absorbs the prefix on warm runs; a cold
+start pays ~$0.28) — which is why the default is lean.
 
 ### Model Selection
 

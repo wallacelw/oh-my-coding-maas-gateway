@@ -1443,25 +1443,28 @@ if [ "$RUN_BUNDLES" = true ]; then
         fail "REA bundle registration present but 'rea' binary not found"
       fi
       for tool in $H_TOOLS; do
+        # Bundles are per-tool optional (user directive 2026-12-15): a tool
+        # with no registration is a deliberate lean install, not a failure.
+        # A registered tool must carry the skill (bundle consistency).
         if "mcp_verify_$tool" rea 2>/dev/null; then
           pass "REA MCP registered ($tool)"
+          # REA installs its skill per-client only for claude; opencode/codex/pi
+          # read the shared cross-agent dir (~/.agents/skills). Either counts —
+          # except claude, which does not read the shared dir.
+          REA_SKILL_DIR=$(bundle_dest_dir "$tool" reverse-engineer-anything 2>/dev/null || true)
+          H_REA_SKILL_OK=false
+          [ -n "$REA_SKILL_DIR" ] && [ -f "$REA_SKILL_DIR/SKILL.md" ] && H_REA_SKILL_OK=true
+          if [ "$H_REA_SKILL_OK" = false ] && [ "$tool" != "claude" ] &&
+             [ -f "$HOME/.agents/skills/reverse-engineer-anything/SKILL.md" ]; then
+            H_REA_SKILL_OK=true
+          fi
+          if [ "$H_REA_SKILL_OK" = true ]; then
+            pass "REA skill present ($tool)"
+          else
+            fail "REA MCP registered but skill missing ($tool) — reinstall via 04_skills_mcps.sh"
+          fi
         else
-          fail "REA MCP not registered ($tool)"
-        fi
-        # REA installs its skill per-client only for claude; opencode/codex/pi
-        # read the shared cross-agent dir (~/.agents/skills). Either counts —
-        # except claude, which does not read the shared dir.
-        REA_SKILL_DIR=$(bundle_dest_dir "$tool" reverse-engineer-anything 2>/dev/null || true)
-        H_REA_SKILL_OK=false
-        [ -n "$REA_SKILL_DIR" ] && [ -f "$REA_SKILL_DIR/SKILL.md" ] && H_REA_SKILL_OK=true
-        if [ "$H_REA_SKILL_OK" = false ] && [ "$tool" != "claude" ] &&
-           [ -f "$HOME/.agents/skills/reverse-engineer-anything/SKILL.md" ]; then
-          H_REA_SKILL_OK=true
-        fi
-        if [ "$H_REA_SKILL_OK" = true ]; then
-          pass "REA skill present ($tool)"
-        else
-          fail "REA skill missing ($tool)"
+          pass "REA MCP not registered ($tool) (optional per-tool — install via 04_skills_mcps.sh)"
         fi
       done
     fi
@@ -1477,43 +1480,36 @@ if [ "$RUN_BUNDLES" = true ]; then
       warn "drawio bundle not installed (optional bundle)"
     else
       for tool in $H_TOOLS; do
+        # Per-tool optional (user directive 2026-12-15): unregistered = lean.
         if "mcp_verify_$tool" drawio 2>/dev/null; then
           pass "drawio MCP registered ($tool)"
+          DRAWIO_SKILL_DIR=$(bundle_dest_dir "$tool" drawio 2>/dev/null || true)
+          if [ -n "$DRAWIO_SKILL_DIR" ] && [ -f "$DRAWIO_SKILL_DIR/SKILL.md" ]; then
+            pass "drawio skill SKILL.md present ($tool)"
+          else
+            fail "drawio skill SKILL.md missing ($tool)"
+          fi
+          if [ -n "$DRAWIO_SKILL_DIR" ] && [ -f "$DRAWIO_SKILL_DIR/scripts/find-shapes.js" ]; then
+            pass "drawio skill find-shapes.js present ($tool)"
+          else
+            fail "drawio skill find-shapes.js missing ($tool)"
+          fi
         else
-          fail "drawio MCP not registered ($tool)"
-        fi
-        DRAWIO_SKILL_DIR=$(bundle_dest_dir "$tool" drawio 2>/dev/null || true)
-        if [ -n "$DRAWIO_SKILL_DIR" ] && [ -f "$DRAWIO_SKILL_DIR/SKILL.md" ]; then
-          pass "drawio skill SKILL.md present ($tool)"
-        else
-          fail "drawio skill SKILL.md missing ($tool)"
-        fi
-        if [ -n "$DRAWIO_SKILL_DIR" ] && [ -f "$DRAWIO_SKILL_DIR/scripts/find-shapes.js" ]; then
-          pass "drawio skill find-shapes.js present ($tool)"
-        else
-          fail "drawio skill find-shapes.js missing ($tool)"
+          pass "drawio MCP not registered ($tool) (optional per-tool — install via 04_skills_mcps.sh)"
         fi
       done
     fi
 
     # ── H4. Companion skill presence per tool ──
-    # Absent from ALL in-scope tools = deliberate decline (--no-skill) → warn.
-    # Present in some but missing in others = partial install → fail.
+    # Per-tool optional (user directive 2026-12-15): each tool's presence
+    # or absence is a deliberate choice made via 04_skills_mcps.sh.
     echo ""
     log_info "H4. Companion skill presence"
-    H_SKILL_PRESENT_COUNT=0
-    for tool in $H_TOOLS; do
-      if "skill_exists_$tool" 2>/dev/null; then
-        H_SKILL_PRESENT_COUNT=$((H_SKILL_PRESENT_COUNT + 1))
-      fi
-    done
     for tool in $H_TOOLS; do
       if "skill_exists_$tool" 2>/dev/null; then
         pass "Companion skill present ($tool)"
-      elif [ "$H_SKILL_PRESENT_COUNT" -eq 0 ]; then
-        warn "Companion skill not installed (optional — install via 04_skills_mcps.sh)"
       else
-        fail "Companion skill missing ($tool) — install via 04_skills_mcps.sh"
+        pass "Companion skill not installed ($tool) (optional per-tool — install via 04_skills_mcps.sh)"
       fi
     done
 
@@ -1595,14 +1591,18 @@ if [ "$RUN_BUNDLES" = true ]; then
           esac
           H_STATE=$(printf '%s' "$H_DOC" | jq -r --arg c "$H_CID" \
             '[.identity.registrations[]? | select(.client == $c)][0].state // "absent"' 2>/dev/null)
-          if [ "$H_STATE" != "aligned" ]; then
+          # "absent"/"missing" = the tool carries no REA registration
+          # (per-tool optional, user directive 2026-12-15) — not a
+          # misalignment. Any other non-aligned state (stale, broken) fails.
+          if [ "$H_STATE" != "aligned" ] && [ "$H_STATE" != "absent" ] &&
+             [ "$H_STATE" != "missing" ]; then
             H_BAD="$H_BAD $H_CID($H_STATE)"
           fi
         done
         if [ -n "$H_BAD" ]; then
           fail "rea doctor: registration not aligned:$H_BAD"
         else
-          pass "rea doctor: registrations aligned for installed tools"
+          pass "rea doctor: registrations aligned for managed tools"
         fi
       fi
     else
