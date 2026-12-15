@@ -63,17 +63,24 @@ User order: opencode → codex → **claude** → pi.
 `claude-` prefix, `anthropic-` prefix; does Claude Code need
 mappings or accept external models?"* Answered by extensive research
 (Anthropic's llm-gateway-connect/protocol/model-config docs,
-LiteLLM's claude_non_anthropic_models tutorial + client_setup) plus
-local empirics:
+LiteLLM's claude_non_anthropic_models tutorial + client_setup), the
+**official Huawei MaaS Anthropic-compatible API documentation**
+(support.huaweicloud.com, model-call-022), plus local empirics:
 
-1. **MaaS speaks Anthropic Messages natively**: the claude-*
-   deployments point at
-   `https://api-ap-southeast-1.modelarts-maas.com/anthropic`
-   (`HUAWEI_MAAS_ANTHROPIC_API_BASE`) — a true Anthropic-protocol
-   endpoint, **not** the lossy translation path. Verified by probe:
-   `thinking: {"type":"enabled"}` is accepted and the response
-   carries a **signed thinking block** (`signature` present) —
-   native protocol behavior.
+1. **MaaS speaks Anthropic Messages natively — officially
+   documented**: the endpoint
+   `https://api-ap-southeast-1.modelarts-maas.com/anthropic/v1/messages`
+   is the documented Anthropic-compatible API, supporting exactly our
+   two models (`glm-5.3`, `deepseek-v4.1-flash-1017`), with **both
+   auth headers official** (`x-api-key` and `Authorization: Bearer`).
+   **Constraint: CN-Hong Kong only** — our region (ap-southeast-1) ✓;
+   a future region change would lose this endpoint. Our claude-*
+   deployments point at it directly — a true Anthropic-protocol path,
+   **not** the lossy translation. Verified by probe: `thinking` is
+   accepted and the response carries a **signed thinking block**
+   (`content.signature` — officially documented: "Complete encrypted
+   thinking content"), so cross-turn thinking replay is the designed
+   behavior.
 2. **The naming verdicts**:
    - **Bare names work** (verified: `glm-5.3` via `/v1/messages`
      auto-translates and answers) but: the `/model` picker ignores
@@ -109,19 +116,36 @@ local empirics:
    names AUTH_TOKEN, and API_KEY carries interactive
    approval-prompt semantics. We currently set ANTHROPIC_API_KEY →
    switch proposed.
-5. **The cost trade-off (measured, new)**: the native anthropic
-   endpoint **accepts `cache_control` but delivers no cache
-   discounts** — two identical 2,021-token requests both billed at
-   full input price ($0.00284 = 2021 × 1.4e-06 exactly; zero
-   cache_creation/cache_read), while the OpenAI side of the same
-   model bills ~86–90% of warm prefixes at the cache-read rate
+5. **The cost trade-off (measured + officially confirmed)**: the
+   native anthropic endpoint **accepts `cache_control` but delivers
+   no cache discounts** — two identical 2,021-token requests both
+   billed at full input price ($0.00284 = 2021 × 1.4e-06 exactly;
+   zero cache_creation/cache_read), while the OpenAI side of the
+   same model bills ~86–90% of warm prefixes at the cache-read rate
    (the bare-name translation request rode it: ~12.8k of 14.8k
-   tokens discounted). Practical impact: the claude path pays
+   tokens discounted). **The official docs confirm this is by
+   design, not a gap**: `cache_control` is not a documented request
+   parameter (the `system` param is string-form only), and the
+   documented usage fields carry cache counters that return 0.
+   Practical impact: the claude path pays
    **~10× the per-request prefix cost** vs opencode/codex for the
    same model (~$0.028 vs ~$0.003 per warm request at the ~20k
    prefix) — the price of native protocol + signed thinking.
    Documented as a TOOLS.md limitation; acceptable for a secondary
    tool, worth knowing for heavy use.
+6. **`reasoning_effort` is officially documented on this endpoint —
+   for BOTH models, with different semantics than the OpenAI
+   side**: glm `low` = lightweight / `high` = enhanced / `max` =
+   deep (**default max**); deepseek `none` = thinking off / `low` /
+   `high`-`max` (**default high**). (The OpenAI endpoint's glm
+   mapping is two-level: low = enhanced, high = deep — the codex
+   catalog is correct for that side.) **Empirically** (probe, same
+   train prompt × 2 runs per level): no measurable differentiation
+   for glm — low/high/max all thought ~370–480 chars, all correct —
+   the parameter is accepted but glm's thinking depth appears fixed
+   (paralleling the deepseek-on-OpenAI finding). Claude Code's
+   effort controls are therefore effectively cosmetic for glm on
+   this path; recorded, not actionable.
 
 ### 1b. Gateway compat (the 3a carry-overs — corrected by the architecture review)
 
