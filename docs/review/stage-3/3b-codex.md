@@ -1,6 +1,6 @@
 # Stage 3b — Codex CLI (dossier)
 
-Status: **IMPLEMENTED — awaiting evidence gate** (decisions 2026-12-15)
+Status: **CLOSED — gate approved 2026-12-15** (decisions 2026-12-15)
 Built: 2026-12-15 · branch `opencode-v2` @ `66c5933` (VERSION 2.3.0)
 User order (2026-12-15): opencode → **codex** → claude → pi; install-to-test
 approved and executed.
