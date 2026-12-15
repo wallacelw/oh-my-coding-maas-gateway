@@ -58,8 +58,8 @@ bottom records every decision as phases pass.
 | Phase | Dossier | Scope | Starting points / fold-ins |
 |---|---|---|---|
 | 3a | `stage-3/3a-opencode-slim.md` | opencode 2.5.1 (current) + slim 3.0.8 → 3.0.9; config/preset review; unadopted v2 features (automations, worktrees, Code Mode, SDK) | Fold-ins: REFERENCE `lsp` wording fix; slim 3.0.9 bump; installed-skill dead links (SKILL.md side); websearch provider-agnostic conditional; slim installer `lsp:true` re-add quirk. **Deferred from 2b (2026-12-15): image-to-text-model handling** — opencode passes image attachments to text-only models (glm-5.3) and lets the API 400 ("unsupported content type: 'image_url'"); decide client-side guard/documentation here (config layers all verified correct in the 2b dossier). |
-| 3b | `stage-3/3b-claude-code.md` | Claude Code 2.1.326 → 2.1.331+; env/settings review; gateway-compat findings | — |
-| 3c | `stage-3/3c-codex.md` | Codex: not installed — install-or-not decision; config template + `/v1/responses` bridge review | Installing would also un-`--skip-codex` the validation baseline. |
+| 3b | `stage-3/3b-codex.md` | Codex: not installed — install-or-not decision; config template + `/v1/responses` bridge review | Installing would also un-`--skip-codex` the validation baseline. **User order (2026-12-15): opencode → codex → claude → pi** — install-to-test approved. |
+| 3c | `stage-3/3c-claude-code.md` | Claude Code 2.1.326 → 2.1.331+ (installed 2.1.330 via vendor auto-updater); env/settings review; gateway-compat findings | Carried from 3a: compatibility.cacheFormat / thinking-signature notes. |
 | 3d | `stage-3/3d-pi.md` | pi 1.4.0 → 1.6.0; models.json, compat knobs, LiteLLM-specific fixes | — |
 
 ## Stage 4 — Scripts end-to-end
@@ -106,4 +106,4 @@ the complete gate log reviewed, then the merge gate: merge `opencode-v2` →
 | 2a | ✓ `stage-2/2a-prometheus.md` | ✓ 2026-12-14 (v3.17.0; flag removed; rules → 2b) | ✓ 41b795c | ✓ v3.17.0 healthy; /-/reload 403; 169/0/1 | ✓ approved 2026-12-14 |
 | 2b | ✓ `stage-2/2b-grafana-dashboard.md` | ✓ 2026-12-15 (v13.4.0; no rules; 22-expr exclusion; cache panels fixed; writes panel + lifecycle row removed on send-back; image-400 deferred to 3a) | ✓ 0b55b0a | ✓ 43 panels live; ratio 91.9%/78.5%; 169/0/1 | ✓ approved 2026-12-15 |
 | 2c | ✓ `stage-2/2c-exploration-ux.md` | ✓ 2026-12-15 (adhoc filter; REFERENCE section; 2nd dashboard deferred) | ✓ | ✓ adhoc live; 169/0/1 | ✓ approved 2026-12-15 — **Stage 2 CLOSED** |
-| 3a | ✓ `stage-3/3a-opencode-slim.md` | ✓ 2026-12-15 (slim 3.0.9; host-side image fix: glm modalities + subagent_depth; config debt cleaned; lsp true; tinyfish kept) | ✓ | ✓ doctor clean; plugin @3.0.9 live; 168/0/2 | pending evidence review |
+| 3a | ✓ `stage-3/3a-opencode-slim.md` | ✓ 2026-12-15 (slim 3.0.9; host-side image fix: glm modalities + subagent_depth; config debt cleaned; lsp true; tinyfish kept; defaults + watch-item research; backgroundJobs review) | ✓ 61ced71 + a6edc1c | ✓ doctor clean; plugin @3.0.9 live; T1–T7 user-verified; 169/0/1 | ✓ approved 2026-12-15 |

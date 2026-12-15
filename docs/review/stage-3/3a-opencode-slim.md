@@ -1,6 +1,6 @@
 # Stage 3a — opencode + slim (dossier)
 
-Status: **IMPLEMENTED + defaults research complete — awaiting evidence gate** (decisions 2026-12-15)
+Status: **CLOSED — gate approved 2026-12-15** (decisions 2026-12-15)
 Built: 2026-12-15 · branch `opencode-v2` @ `61ced71` (VERSION 2.3.0)
 
 ## Evidence base
