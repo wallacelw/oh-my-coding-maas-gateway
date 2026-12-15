@@ -795,7 +795,7 @@ to Huawei MaaS's OpenAI endpoint.
 | File | Purpose |
 |------|---------|
 | `~/.codex/config.toml` | Model provider config, default model, subagent policy, MCP servers (`[mcp_servers.*]`) when installed via 04_skills_mcps.sh |
-| `~/.codex/model_catalog.json` | Model metadata (context window, max tokens, reasoning levels) |
+| `~/.codex/model_catalog.json` | Model metadata (context window, input modalities, reasoning levels — the codex `ModelInfo` schema) |
 | `~/.codex/.env` | API key (`LITELLM_CODEX_API_KEY=sk-...`), auto-loaded by Codex CLI |
 
 ### Custom Provider
@@ -813,9 +813,10 @@ wire_api = "responses"
 
 Why a custom provider:
 - Codex CLI rejects overriding the reserved `openai` provider name.
-- The built-in `openai` provider defaults to `wire_api = "responses_websocket"`
-  (WebSocket), which had a bug in LiteLLM v1.89.3 when bridging to Chat
-  Completions. Setting `wire_api = "responses"` forces HTTP SSE instead.
+- `wire_api = "responses"` (HTTP SSE) is the only supported value in
+  current codex; the historical WebSocket-transport rationale from the
+  LiteLLM v1.89.3 era no longer applies — the explicit key is kept for
+  clarity.
 - The `env_key` field lets Codex CLI read the API key from `~/.codex/.env`
   automatically (via dotenvy), no shell exports needed.
 
@@ -843,6 +844,36 @@ at runtime with `--model`:
 codex --model deepseek-v4.1-flash-1017  # fast, accepts image input
 codex --model glm-5.3              # general purpose (default)
 ```
+
+### Reasoning Effort
+
+`model_reasoning_effort = "high"` in `config.toml` sets the persistent
+default (codex's full value list: none/minimal/low/medium/high/xhigh/max/
+ultra; the catalog constrains what the picker offers). Per model:
+
+- **glm-5.3**: supports `low`/`high` (the catalog's
+  `supported_reasoning_levels`; low = enhanced thinking, high = deep —
+  the same provider mapping the slim variants use). Verified end-to-end:
+  the effort reaches MaaS through the Responses bridge and differentiates
+  thinking depth (measured 24–28 vs 29–37 reasoning tokens on the same
+  prompt). The in-session `/model` picker also offers both levels.
+- **deepseek-v4.1-flash-1017**: no supported levels (effort `none`) —
+  MaaS ignores `reasoning_effort` for it (verified empirically: no
+  thinking-depth change); its thinking runs at the provider default.
+
+### Image Handling
+
+The catalog's `input_modalities` is load-bearing (the same lesson as the
+opencode 3a fix): codex defaults modality-undeclared models to
+`[text, image]`, which would inline pasted images into glm requests and
+eat the upstream 400. Declared per model:
+
+- **glm-5.3**: `["text"]` — pasted images are referenced by path in the
+  message (`<image path="...">`), never inlined; the `view_image` tool is
+  gated ("you do not support image inputs"); the model can still analyze
+  image files via shell (verified: it decoded a PNG's pixel with python).
+- **deepseek-v4.1-flash-1017**: `["text", "image"]` — images are inlined
+  and vision works (verified end-to-end).
 
 ### Prerequisites
 

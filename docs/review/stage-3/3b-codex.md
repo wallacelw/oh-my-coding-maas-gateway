@@ -167,3 +167,70 @@ deprecation warnings, payload as decided (§1.3 numbers);
   claude aligned in the validator's PATH-judged environment.
 - opencode/pi/claude registrations untouched (verified by H2/H3
   passes for those tools).
+
+## 6. Send-back review: 03b audit + config surface (2026-12-15)
+
+User questions: does 03b properly install and configure? Can the
+reasoning effort of both models be configured (from the available
+list)? Any features skipped? Default-first, but properly configured.
+
+**Answers (verified empirically on codex 0.177.4):**
+
+1. **03b installs properly**: prereqs (curl/npm/jq/bubblewrap),
+   reachability check, npm-latest install, key mint/reuse with live
+   validation, idempotent config write (MCP-preserving), catalog copy,
+   .env chmod 600. Re-runs are true no-ops (proven repeatedly).
+2. **Reasoning effort — YES, configurable**, three routes:
+   - **Persistent**: `model_reasoning_effort = "high"` — the documented
+     top-level config scalar; verified working (TOML note: it must
+     precede table headers; `-c` overrides reject the key with "set the
+     key in config.toml").
+   - **Per-session**: the `/model` picker (offers the catalog's
+     `supported_reasoning_levels`; preselects from the catalog's
+     `default_reasoning_level`).
+   - The catalog's `default_reasoning_level` alone does **not** set
+     request effort (verified: effort stays null) — picker preselect
+     only.
+   - **glm-5.3**: `[high, low]` — verified end-to-end: the effort
+     reaches MaaS through the Responses bridge and differentiates
+     thinking depth (measured 24–28 vs 29–37 reasoning tokens, same
+     prompt). **deepseek**: no levels (effort `none`); MaaS ignores
+     `reasoning_effort` for it (verified: no thinking-depth change).
+3. **Features skipped**: `[agents] enabled = false` (deliberate — MaaS
+   rejects namespace tools); web_search off (needs an OpenAI backend);
+   memories off (default). 249 feature flags total, 87 on by default —
+   every default kept except the deliberate `[agents]` disable.
+4. **Two real catalog gaps found and fixed** (audited against the
+   current codex `ModelInfo` schema, `openai_models.rs`):
+   - **`input_modalities` missing** → both models defaulted
+     `[text, image]` → glm wrongly vision-capable → pasted images
+     inlined → **the upstream 400 reproduced in codex** (the exact 3a
+     opencode trap). Fixed: glm `["text"]` (images referenced by path,
+     never inlined; `view_image` gated — "you do not support image
+     inputs"; shell analysis still possible: verified with an
+     unguessable magenta image — no bytes sent, the model decoded the
+     pixel via python and answered correctly); deepseek
+     `["text", "image"]` (vision verified end-to-end).
+   - **`default_reasoning_level` missing** → no advertised default.
+     Fixed: `"high"` for glm (picker preselect + intent); the
+     request-level default comes from the new
+     `model_reasoning_effort = "high"` scalar.
+   - **Dead fields removed** (absent from current `ModelInfo`,
+     silently ignored): `id`, `max_output_tokens`,
+     `supports_reasoning_summaries` (renamed),
+     `supports_reasoning_effort` (implied by the levels list),
+     `supports_parallel_tool_calls`.
+5. **Stale rationale cleaned**: the `wire_api` WebSocket-transport
+   comment (v1.89.3 era) — current codex docs: `responses` is the only
+   supported value; template + REFERENCE rewritten.
+
+**Implemented**: catalog (input_modalities ×2,
+default_reasoning_level, dead fields removed); template
+(`model_reasoning_effort` scalar + comment rewrite); REFERENCE
+(Reasoning Effort + Image Handling sections, provider rationale,
+catalog row).
+
+**Evidence (2026-12-15)**: 03b idempotent ("Config unchanged" on
+re-run); glm default effort `high` (turn_context, own session);
+deepseek effort ignored (provider-verified); glm+image no 400
+(path-referenced, view_image gated); deepseek+image vision works.

@@ -5,11 +5,12 @@
 # LiteLLM bridges Responses API → Chat Completions via use_chat_completions_api
 # flag in config.yaml, so Codex CLI works with Huawei MaaS models through LiteLLM.
 #
-# A custom model provider is used instead of the built-in openai provider to
-# set wire_api = "responses" (HTTP SSE). The built-in openai provider defaults
-# to WebSocket (responses_websocket) which had a bug in LiteLLM v1.89.3 when
-# bridging to Chat Completions. Codex CLI rejects overriding the reserved
-# openai provider, so we use a custom provider with env_key instead.
+# A custom model provider is used because Codex CLI rejects overriding the
+# reserved `openai` provider name; the custom provider carries env_key (the
+# API key from ~/.codex/.env) and wire_api = "responses" (HTTP SSE — the
+# only supported value in current codex; the historical WebSocket-transport
+# rationale from the LiteLLM v1.89.3 era no longer applies, the explicit
+# key is kept for clarity).
 #
 # Subagent tools are disabled ([agents] enabled = false — replaces the
 # deprecated [features].multi_agent key) because multi-agent mode sends
@@ -20,13 +21,23 @@
 # The API key is read from the LITELLM_CODEX_API_KEY environment variable,
 # which is stored in ~/.codex/.env (loaded automatically by Codex CLI).
 #
-# The model catalog JSON provides metadata (context window, max tokens, etc.)
-# for Huawei MaaS models so Codex CLI doesn't fall back to default metadata.
+# The model catalog JSON provides metadata (context window, input
+# modalities, reasoning levels, etc.) for Huawei MaaS models so Codex CLI
+# doesn't fall back to default metadata. glm-5.3 is declared text-only
+# (pasted images are referenced by path, not inlined — no upstream 400) and
+# deepseek-v4.1-flash-1017 text+image (vision).
+#
+# Reasoning effort: glm-5.3 supports low/high (the catalog's
+# supported_reasoning_levels; low = enhanced thinking, high = deep — the
+# same mapping the slim variants use). The scalar below sets the
+# persistent default; deepseek ignores reasoning effort at the provider
+# (verified empirically — its thinking runs at the provider default).
 # ─────────────────────────────────────────────────────────────────────────────
 
 model = "glm-5.3"
 model_provider = "litellm_proxy"
 model_catalog_json = "<CODEX_HOME>/model_catalog.json"
+model_reasoning_effort = "high"
 
 [model_providers.litellm_proxy]
 name = "LiteLLM Proxy"
