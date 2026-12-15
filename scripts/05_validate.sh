@@ -1128,11 +1128,11 @@ if [ "$RUN_CLAUDE_CODE" = true ]; then
     else
       fail "ANTHROPIC_BASE_URL not pointing to LiteLLM proxy (got: $CLAUDE_BASE_URL)"
     fi
-    CLAUDE_VK=$(jq -r '.env.ANTHROPIC_API_KEY // empty' "$CLAUDE_SETTINGS" 2>/dev/null || true)
+    CLAUDE_VK=$(jq -r '.env.ANTHROPIC_AUTH_TOKEN // .env.ANTHROPIC_API_KEY // empty' "$CLAUDE_SETTINGS" 2>/dev/null || true)
     if [[ "$CLAUDE_VK" == sk-* ]]; then
-      pass "ANTHROPIC_API_KEY set (starts with sk-)"
+      pass "ANTHROPIC_AUTH_TOKEN set (starts with sk-)"
     else
-      fail "ANTHROPIC_API_KEY not set or invalid"
+      fail "ANTHROPIC_AUTH_TOKEN not set or invalid"
     fi
     CLAUDE_MODEL=$(jq -r '.env.ANTHROPIC_MODEL // empty' "$CLAUDE_SETTINGS" 2>/dev/null || true)
     if [ -n "$CLAUDE_MODEL" ]; then
@@ -1306,7 +1306,7 @@ if [ "$RUN_OPENCODE" = true ] || [ "$RUN_CODEX" = true ] || [ "$RUN_CLAUDE_CODE"
     [ -n "$CODEX_KEY" ] && VK_TOOLS["$CODEX_KEY"]="${VK_TOOLS[$CODEX_KEY]:-}codex,"
   fi
   if [ -f "$HOME/.claude/settings.json" ]; then
-    CLAUDE_KEY=$(jq -r '.env.ANTHROPIC_API_KEY // empty' "$HOME/.claude/settings.json" 2>/dev/null || true)
+    CLAUDE_KEY=$(jq -r '.env.ANTHROPIC_AUTH_TOKEN // .env.ANTHROPIC_API_KEY // empty' "$HOME/.claude/settings.json" 2>/dev/null || true)
     [ -n "$CLAUDE_KEY" ] && VK_TOOLS["$CLAUDE_KEY"]="${VK_TOOLS[$CLAUDE_KEY]:-}claude,"
   fi
   if [ -f "$HOME/.pi/agent/models.json" ]; then

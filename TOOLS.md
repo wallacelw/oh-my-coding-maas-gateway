@@ -5,9 +5,9 @@ can do, and — just as important — what it cannot do in this deployment.
 All tools route through the LiteLLM gateway to Huawei MaaS, so several
 limits are shared.
 
-**Status**: the opencode and Codex sections are verified (stage-3 reviews
-3a/3b, 2026-12-15). The Claude Code and Pi sections are placeholders that
-fill in as their stage reviews (3c/3d) complete.
+**Status**: the opencode, Codex, and Claude Code sections are verified
+(stage-3 reviews 3a/3b/3c, 2026-12-15/16). The Pi section is a
+placeholder that fills in as its stage review (3d) completes.
 
 ## Shared backbone (applies to every tool)
 
@@ -30,22 +30,23 @@ fill in as their stage reviews (3c/3d) complete.
 
 ## At a glance
 
-| Capability | opencode + slim | opencode standalone | Codex CLI |
-|---|---|---|---|
-| Connection | Chat Completions via LiteLLM | Chat Completions via LiteLLM | Responses API, bridged by LiteLLM |
-| Reasoning control | per-agent variants (`high`/`low`) | none (model default) | `model_reasoning_effort` (glm `high`/`low`; deepseek none) |
-| Agents | 8 (orchestrator, oracle, council, librarian, explorer, designer, fixer, observer) | opencode built-ins only | none (subagents disabled) |
-| Subagents | yes — native + advisory chains (depth 2 → @observer) | yes — native task tool | **no** |
-| Council / consensus | yes — 3 councillors (alpha/beta/gamma) | no | no |
-| Web search | **yes** — tinyfish (zero-key) | **yes** — tinyfish | **no** (needs an OpenAI backend) |
-| Image input, deepseek sessions | inline (vision works) | inline (vision works) | inline (vision works) |
-| Image input, glm sessions | saved to disk + delegated to @observer | **400** (no interception without the plugin) | path-referenced (never inlined; shell analysis possible) |
-| MCP servers registered | drawio + rea | drawio + rea | none (lean — add via `04_skills_mcps.sh`) |
-| Skills installed | drawio, gateway companion, reverse-engineering-anything | (same config; skill loading is opencode core) | none from this repo (lean; codex bundled skills remain, default) |
-| Compaction | summary-based (native N/A via LiteLLM) | summary-based | local (remote compaction unsupported for MaaS) |
-| Background / task tools | `task_status` / `task_cancel` / `task_reply` / `task_report` (slim, native mode) | opencode native background | unified exec, background terminals |
-| Sandbox | permissions config | permissions config | bubblewrap (`read-only` / `workspace-write` / `danger-full-access`) + approval policies |
-| Update behavior | notify (never auto-installs); slim toast (never installs) | notify | npm install + startup check |
+| Capability | opencode + slim | opencode standalone | Codex CLI | Claude Code |
+|---|---|---|---|---|
+| Connection | Chat Completions via LiteLLM | Chat Completions via LiteLLM | Responses API, bridged by LiteLLM | `/v1/messages` — native passthrough (Anthropic body unchanged) |
+| Reasoning control | per-agent variants (`high`/`low`) | none (model default) | `model_reasoning_effort` (glm `high`/`low`; deepseek none) | picker/effort (cosmetic for glm on this endpoint) |
+| Agents | 8 (orchestrator, oracle, council, librarian, explorer, designer, fixer, observer) | opencode built-ins only | none (subagents disabled) | subagents (client-side Explore/Agent tool) |
+| Subagents | yes — native + advisory chains (depth 2 → @observer) | yes — native task tool | **no** | yes — via the alias mappings |
+| Council / consensus | yes — 3 councillors (alpha/beta/gamma) | no | no | no |
+| Web search | **yes** — tinyfish (zero-key) | **yes** — tinyfish | **no** (needs an OpenAI backend) | **no** (Anthropic server-side only) |
+| Image input, deepseek sessions | inline (vision works) | inline (vision works) | inline (vision works) | inline (vision works) |
+| Image input, glm sessions | saved to disk + delegated to @observer | **400** (no interception without the plugin) | path-referenced (never inlined; shell analysis possible) | **400 + poisons the session** (no client-side gating — use deepseek for images) |
+| Prompt caching | provider cache, automatic (~90% warm reads) | provider cache, automatic | provider cache, automatic | **explicit, system-block breakpoints — works through the passthrough** (~5× cheaper warm requests) |
+| MCP servers registered | drawio + rea | drawio + rea | none (lean — add via `04_skills_mcps.sh`) | drawio + rea (~3.2k tokens — compact) |
+| Skills installed | drawio, gateway companion, reverse-engineering-anything | (same config; skill loading is opencode core) | none from this repo (lean; codex bundled skills remain, default) | drawio, gateway companion, reverse-engineering-anything |
+| Compaction | summary-based (native N/A via LiteLLM) | summary-based | local (remote compaction unsupported for MaaS) | Claude Code auto-compact (`context_management` beta) |
+| Background / task tools | `task_status` / `task_cancel` / `task_reply` / `task_report` (slim, native mode) | opencode native background | unified exec, background terminals | background tasks (haiku alias) |
+| Sandbox | permissions config | permissions config | bubblewrap (`read-only` / `workspace-write` / `danger-full-access`) + approval policies | permission prompts + bash controls |
+| Update behavior | notify (never auto-installs); slim toast (never installs) | notify | npm install + startup check | `DISABLE_AUTOUPDATER=1` — deliberate updates only |
 
 ## opencode + slim plugin (the primary tool)
 
@@ -167,22 +168,56 @@ is uninstalled).
 - MCP payload economics: registering REA would add ~195k tokens to
   every request (measured) — which is why the install is lean.
 
-## Claude Code CLI *(placeholder — stage 3c review pending)*
+## Claude Code CLI
 
-Current known state (to be verified and expanded in the 3c review):
+`claude` 2.1.347 (updates pinned: `DISABLE_AUTOUPDATER=1` — deliberate
+updates via `update.sh` / `claude update`).
 
-- `claude` 2.1.330 (vendor auto-updater floats the version; no pin).
-- Connects via the Anthropic Messages API (`/v1/messages`) through
-  LiteLLM; models `claude-glm-5.3` (default) and
-  `claude-deepseek-v4.1-flash-1017` (fast/haiku), recognized via
-  `modelOverrides` + `modelPicker` `[1m]` anchors.
-- drawio + rea MCP registered in `~/.claude.json` (`.mcpServers`);
-  skills: drawio, gateway companion, reverse-engineering-anything.
-- Open questions for 3c: thinking-signature handling through the
-  gateway, prompt-cache behavior on the Anthropic endpoint,
-  `compatibility.cacheFormat` relevance, subagent support, web search
-  availability, the same lean-bundle and modality questions answered
-  for Codex in 3b.
+### Capabilities
+
+- **Agentic coding with subagents** — the client-side Explore/Agent
+  tool works through the gateway (the `opus`/`sonnet`/`haiku` aliases
+  are pinned to gateway models via `ANTHROPIC_DEFAULT_*_MODEL` —
+  required; unmapped aliases break subagents and background tasks on
+  a gateway).
+- **Native Anthropic protocol end-to-end**: the claude-* deployments
+  use LiteLLM's native `/v1/messages` passthrough (`custom_openai/` +
+  `supported_endpoints` opt-in) — the request body reaches MaaS's
+  officially documented Anthropic-compatible endpoint unchanged.
+- **Prompt caching works** (verified end-to-end): Claude Code's
+  system-block `cache_control` breakpoints survive the gateway, MaaS
+  honors them (explicit caching, ≥ ~2,048-token prefixes), and warm
+  requests bill at the cache-read price — **~5× cheaper** than full
+  input on the ~23k-token prefix.
+- **Signed thinking blocks** (officially documented on MaaS's
+  anthropic endpoint; `thinking` with budget accepted).
+- MCP: drawio + rea — measured **~3.2k tokens/request** (compact
+  presentation; vs ~195k for the same REA in codex).
+- Skills: drawio, gateway companion, reverse-engineering-anything.
+- Model picker via gateway discovery (`claude-*` IDs) +
+  `modelOverrides` anchors (`claude-sonnet-5-5[1m]` → glm,
+  `claude-haiku-4-5[1m]` → deepseek) — the only capability anchors
+  that work behind `ANTHROPIC_BASE_URL`.
+
+### Limitations
+
+- **No web search** — Anthropic server-side only, off behind gateways;
+  `WebFetch` works for known URLs; a search MCP server is the
+  documented path if ever needed.
+- **No per-model image declaration** (unlike opencode `modalities` /
+  codex `input_modalities`): pasting an image into a glm session
+  inlines it → the upstream 400, and the refused image **poisons
+  later turns** (known bug) until `/rewind` or `/clear`. Image work
+  goes to `claude-deepseek-v4.1-flash-1017` (vision).
+- **`reasoning_effort` is cosmetic for glm** on this endpoint —
+  officially documented levels (low/high/max, default max) but
+  empirically no thinking-depth differentiation (probe-verified);
+  deepseek defaults to high.
+- Cross-turn thinking-signature replay is untested; Claude Code's
+  documented auto-retry strips rejected signatures if the upstream
+  refuses them.
+- The anthropic endpoint's `cache_creation_input_tokens` never
+  reports writes — judge caching by `cache_read_input_tokens`.
 
 ## Pi Agent *(placeholder — stage 3d review pending)*
 

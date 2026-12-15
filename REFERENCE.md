@@ -35,7 +35,7 @@ Pi), see **[TOOLS.md](./TOOLS.md)**.
 |-----|-----------|-----------|---------|
 | opencode virtual key | `03a_opencode.sh` | `~/.config/opencode/opencode.json` (provider apiKey) | `LITELLM_MASTER_KEY` |
 | Codex virtual key | `03b_codex.sh` | `~/.codex/.env` as `LITELLM_CODEX_API_KEY` | `LITELLM_MASTER_KEY` |
-| Claude Code virtual key | `03c_claude_code.sh` | `~/.claude/settings.json` env block as `ANTHROPIC_API_KEY` | `LITELLM_MASTER_KEY` |
+| Claude Code virtual key | `03c_claude_code.sh` | `~/.claude/settings.json` env block as `ANTHROPIC_AUTH_TOKEN` | `LITELLM_MASTER_KEY` |
 | Pi virtual key | `03d_pi.sh` | `~/.pi/agent/models.json` (providers.LiteLLM.apiKey) | `LITELLM_MASTER_KEY` |
 
 **Rules:**
@@ -100,7 +100,7 @@ Pi), see **[TOOLS.md](./TOOLS.md)**.
 | opencode (default) | `http://127.0.0.1:4000` → `/v1/chat/completions` | OpenAI Chat Completions | `~/.config/opencode/opencode.json` (provider apiKey) |
 | opencode (direct preset) | `https://api-ap-southeast-1.modelarts-maas.com/openai/v1` | OpenAI Chat Completions | `~/.config/opencode/opencode.json` (provider apiKey) |
 | Codex CLI | `http://127.0.0.1:4000/v1` → `/v1/responses` | OpenAI Responses (bridged to Chat Completions by LiteLLM) | `~/.codex/.env` (`LITELLM_CODEX_API_KEY`) |
-| Claude Code CLI | `http://127.0.0.1:4000` → `/v1/messages` | Anthropic Messages | `~/.claude/settings.json` (env.ANTHROPIC_API_KEY) |
+| Claude Code CLI | `http://127.0.0.1:4000` → `/v1/messages` | Anthropic Messages | `~/.claude/settings.json` (env.ANTHROPIC_AUTH_TOKEN) |
 | Pi agent | `http://127.0.0.1:4000/v1` → `/v1/chat/completions` | OpenAI Chat Completions | `~/.pi/agent/models.json` (providers.LiteLLM.apiKey) |
 
 **Huawei MaaS upstream (remote):**
@@ -527,7 +527,7 @@ Four virtual keys, all minted via `helpers/keys.sh` and tied to
 |-------|-----------|-----------|--------|-------|
 | `opencode` | `03a_opencode.sh` | `~/.config/opencode/opencode.json` (provider apiKey) | Unlimited | All models |
 | `codex` | `03b_codex.sh` | `~/.codex/.env` (`LITELLM_CODEX_API_KEY`) | Unlimited | All models |
-| `claude-code` | `03c_claude_code.sh` | `~/.claude/settings.json` (env.ANTHROPIC_API_KEY) | Unlimited | All models |
+| `claude-code` | `03c_claude_code.sh` | `~/.claude/settings.json` (env.ANTHROPIC_AUTH_TOKEN) | Unlimited | All models |
 | `pi` | `03d_pi.sh` | `~/.pi/agent/models.json` (providers.LiteLLM.apiKey) | Unlimited | All models |
 
 Each installer probes its own config file for an existing valid key first
@@ -887,11 +887,17 @@ eat the upstream 400. Declared per model:
 
 ## Claude Code CLI
 
-**Connection:** Claude Code → `/v1/messages` → `anthropic/` provider → `/anthropic/v1/messages`
+**Connection:** Claude Code → `/v1/messages` → LiteLLM **native `/v1/messages` passthrough** (`custom_openai/` deployment + `model_info.supported_endpoints` opt-in — the Anthropic body is forwarded **unchanged**) → MaaS `/anthropic/v1/messages` (the officially documented Anthropic-compatible endpoint, CN-Hong Kong)
 
-Claude Code CLI connects to LiteLLM via the Anthropic Messages API. LiteLLM
-forwards directly to Huawei MaaS's Anthropic-compatible endpoint using the
-`anthropic/` provider prefix — no format conversion needed.
+Claude Code CLI connects to LiteLLM via the Anthropic Messages API. The
+claude-* deployments use the passthrough (not the `anthropic/` SDK
+transform, which strips `cache_control`): Claude Code's cache breakpoints
+reach MaaS intact, and warm requests bill at the cache-read price
+(~5× cheaper than full input on the ~23k-token prefix). MaaS's anthropic
+endpoint honors **explicit system-block** prefix caching for prefixes
+≥ ~2,048 tokens (no automatic caching; message-block placement not
+honored as tested; `cache_creation_input_tokens` never reports writes —
+judge by `cache_read_input_tokens`).
 
 ### Config Files
 
@@ -916,12 +922,12 @@ Set in the `env` block of `~/.claude/settings.json`:
 | Variable | Value | Purpose |
 |----------|-------|---------|
 | `ANTHROPIC_BASE_URL` | `http://127.0.0.1:4000` | LiteLLM proxy URL (no `/v1`) |
-| `ANTHROPIC_API_KEY` | `sk-...` (virtual key) | LiteLLM auth (alias: claude-code) |
+| `ANTHROPIC_AUTH_TOKEN` | `sk-...` (virtual key) | LiteLLM auth as `Authorization: Bearer` (alias: claude-code) — the prescribed gateway credential |
+| `DISABLE_AUTOUPDATER` | `1` | No silent version floats — deliberate updates via `update.sh` / `claude update` |
 | `ANTHROPIC_MODEL` | `claude-glm-5.3` | Primary model |
-| `ANTHROPIC_SMALL_FAST_MODEL` | `claude-deepseek-v4.1-flash-1017` | Fast model for background tasks |
 | `ANTHROPIC_DEFAULT_OPUS_MODEL` | `claude-glm-5.3` | `/model opus` → gateway flagship |
 | `ANTHROPIC_DEFAULT_SONNET_MODEL` | `claude-glm-5.3` | `/model sonnet` → gateway flagship |
-| `ANTHROPIC_DEFAULT_HAIKU_MODEL` | `claude-deepseek-v4.1-flash-1017` | `/model haiku` + fast mode → gateway fast model |
+| `ANTHROPIC_DEFAULT_HAIKU_MODEL` | `claude-deepseek-v4.1-flash-1017` | `/model haiku` + background tasks → gateway fast model |
 | `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY` | `1` | `/model` picker lists every `claude-*` model from the proxy's `/v1/models` |
 | `CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL` | `1` | Prevent VSCode extension auto-install |
 
@@ -931,7 +937,7 @@ Claude Code only recognizes model IDs it knows, or IDs that appear as values
 in `modelOverrides` — unknown `claude-*` IDs hit the unrecognized-model path
 (per-session warnings, version-dependent refusals). `03c` writes:
 
-- `modelOverrides`: `claude-sonnet-4-5[1m]` → `claude-glm-5.3`,
+- `modelOverrides`: `claude-sonnet-5-5[1m]` → `claude-glm-5.3`,
   `claude-haiku-4-5[1m]` → `claude-deepseek-v4.1-flash-1017`. The `[1m]`
   anchors match the models' real 1M-token context windows; requests always
   carry the gateway's IDs (the anchors only feed Claude Code's client-side
@@ -1027,7 +1033,7 @@ Pi reads `models.json` on startup. The `providers.LiteLLM` block defines:
 | Grafana not loading | `docker compose restart grafana` |
 | Grafana dashboard stale after upgrade | `docker compose restart grafana` — hard restart picks up provisioning changes |
 | Claude Code `claude not found` | `npm install -g @anthropic-ai/claude-code` |
-| Claude Code 401 | Check `ANTHROPIC_API_KEY` in `~/.claude/settings.json` env block — must start with `sk-` |
+| Claude Code 401 | Check `ANTHROPIC_AUTH_TOKEN` in `~/.claude/settings.json` env block — must start with `sk-` |
 | Claude Code model rejected | Model name case-sensitive — use `claude-` prefixed names (e.g., `claude-glm-5.3`) |
 | opencode config invalid or wrong shape (v1-era flat MCP block, `permission` object, `agent.*.disable`) | Re-run `./scripts/03a_opencode.sh` — rewrites the v2 config and migrates legacy MCP entries |
 | `opencode < 2.3.0` (validation floor failure) | Re-run `./scripts/03a_opencode.sh` — upgrades the binary in place |

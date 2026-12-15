@@ -82,7 +82,7 @@ fi
 log_info "Configuring LiteLLM virtual key..."
 
 if [ -z "$VIRTUAL_KEY" ] && [ -f "$CLAUDE_SETTINGS" ]; then
-  EXISTING_KEY=$(jq -r '.env.ANTHROPIC_API_KEY // empty' "$CLAUDE_SETTINGS" 2>/dev/null || true)
+  EXISTING_KEY=$(jq -r '.env.ANTHROPIC_AUTH_TOKEN // .env.ANTHROPIC_API_KEY // empty' "$CLAUDE_SETTINGS" 2>/dev/null || true)
   if [ -n "$EXISTING_KEY" ] && [[ "$EXISTING_KEY" == sk-* ]]; then
     if [ "$DRY_RUN" = true ]; then
       VIRTUAL_KEY="$EXISTING_KEY"
@@ -91,7 +91,7 @@ if [ -z "$VIRTUAL_KEY" ] && [ -f "$CLAUDE_SETTINGS" ]; then
          -H "Content-Type: application/json" \
          -H "anthropic-version: 2023-06-01" \
          -d '{"model":"claude-deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
-header = "x-api-key: $EXISTING_KEY"
+header = "Authorization: Bearer $EXISTING_KEY"
 CURLCFG
       log_ok "Existing virtual key is valid. Reusing: $(mask_key "$EXISTING_KEY")"
       VIRTUAL_KEY="$EXISTING_KEY"
@@ -138,14 +138,14 @@ NEW_SETTINGS_BLOCK=$(jq -n \
   --arg api_key "$VIRTUAL_KEY" \
   --arg model "claude-glm-5.3" \
   --arg fast_model "claude-deepseek-v4.1-flash-1017" \
-  --arg sonnet_anchor "claude-sonnet-4-5[1m]" \
+  --arg sonnet_anchor "claude-sonnet-5-5[1m]" \
   --arg haiku_anchor "claude-haiku-4-5[1m]" \
   '{
     env: {
       ANTHROPIC_BASE_URL: $base_url,
-      ANTHROPIC_API_KEY: $api_key,
+      ANTHROPIC_AUTH_TOKEN: $api_key,
+      DISABLE_AUTOUPDATER: "1",
       ANTHROPIC_MODEL: $model,
-      ANTHROPIC_SMALL_FAST_MODEL: $fast_model,
       ANTHROPIC_DEFAULT_OPUS_MODEL: $model,
       ANTHROPIC_DEFAULT_SONNET_MODEL: $model,
       ANTHROPIC_DEFAULT_HAIKU_MODEL: $fast_model,
@@ -171,7 +171,8 @@ if [ -f "$CLAUDE_SETTINGS" ]; then
     MERGED_SETTINGS=$(jq -n \
       --slurpfile old "$CLAUDE_SETTINGS" \
       --argjson new "$NEW_SETTINGS_BLOCK" '
-      ($old[0] // {}) * ($new // {})
+      (($old[0] // {}) * ($new // {}))
+      | del(.env.ANTHROPIC_API_KEY, .env.ANTHROPIC_SMALL_FAST_MODEL)
       | .modelPicker.options = (
           ($new.modelPicker.options // []) + (
             ($old[0].modelPicker.options // [])

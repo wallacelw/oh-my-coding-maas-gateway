@@ -227,18 +227,28 @@ emit_deployment() {
   echo "      rpm: $rpm"
   # model_info: only the Anthropic-format (claude-*) passthrough needs
   # pricing/limits/capability declarations — LiteLLM does not know
-  # "anthropic/<model>" so those must be declared manually. The OpenAI-format
+  # "custom_openai/<model>" so those must be declared manually. The OpenAI-format
   # deployments use the native huawei_maas/<model> provider, whose cost-map
   # entry supplies pricing, limits, capabilities, and off-peak pricing —
   # their model_info carries ONLY the display logo_url (the Admin UI derives
-  # the provider icon from the model-string prefix; huawei_maas has no
-  # shipped icon, so without the override the row shows a generic letter
-  # avatar — and the anthropic/ prefix would show an Anthropic icon).
+  # the provider icon from the model-string prefix; huawei_maas and
+  # custom_openai have no shipped icon, so without the override the row shows
+  # a generic letter avatar).
+  # The claude-* deployments use custom_openai/ + the native /v1/messages
+  # passthrough opt-in (supported_endpoints containing /v1/messages):
+  # LiteLLM forwards the Anthropic body UNCHANGED to {api_base}/v1/messages
+  # instead of translating — cache_control breakpoints survive the wire
+  # (MaaS's anthropic endpoint honors explicit system-block prefix caching
+  # for >= ~2048-token prefixes; the anthropic/ SDK transform strips them —
+  # council-verified 2026-12-16). cache_control_ttl keeps Anthropic
+  # cache_control extensions intact (empirically required on 1.113.2).
   # use_chat_completions_api above is unrelated: it is the Responses-API
   # bridge, not a model_info substitute.
-  if [ "$provider_prefix" = "anthropic/" ]; then
+  if [ "$provider_prefix" = "custom_openai/" ]; then
     echo "    model_info:"
     echo "      logo_url: \"$HUAWEI_LOGO_URL\""
+    echo "      supported_endpoints: [\"/v1/chat/completions\", \"/v1/messages\"]"
+    echo "      cache_control_ttl: true"
     echo "      max_tokens: $max_tokens"
     echo "      max_input_tokens: $max_input"
     echo "      max_output_tokens: $max_output"
@@ -328,7 +338,7 @@ trap 'rm -f "$CONFIG_OUT"' EXIT
   echo ""
 
   for model_entry in "${MODELS[@]}"; do
-    emit_deployment "$model_entry" "claude-" "anthropic/" "HUAWEI_MAAS_ANTHROPIC_API_BASE" "false"
+    emit_deployment "$model_entry" "claude-" "custom_openai/" "HUAWEI_MAAS_ANTHROPIC_API_BASE" "false"
   done
 
   echo ""

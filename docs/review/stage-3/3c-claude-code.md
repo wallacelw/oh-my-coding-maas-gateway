@@ -1,6 +1,6 @@
 # Stage 3c — Claude Code (dossier)
 
-Status: **FOR REVIEW** — gate 3c
+Status: **IMPLEMENTED — awaiting evidence gate** (decisions 2026-12-15/16)
 Built: 2026-12-15 · branch `opencode-v2` @ `cf26a01` (VERSION 2.3.0)
 User order: opencode → codex → **claude** → pi.
 
@@ -176,8 +176,9 @@ LiteLLM's claude_non_anthropic_models tutorial + client_setup), the
 - **Prompt caching**: the endpoint supports explicit caching
   (§1a.5, council-corrected 2026-12-16); the gateway transform
   strips the breakpoints — no caching benefit through LiteLLM
-  today, full input price per request. The native-passthrough fix
-  is the candidate (decision pending). Do not use
+  today, full input price per request. ~~The native-passthrough fix
+  is the candidate (decision pending).~~ **RESOLVED: adopted +
+  verified — see §7.** Do not use
   `LITELLM_ENABLE_ANTHROPIC_PROMPT_CACHING` (Anthropic/Bedrock
   first-party only). Leave the attribution block default.
 - **`compatibility.cacheFormat`**: **not applicable** — an
@@ -285,3 +286,63 @@ retired-model warning; end-to-end ok); `claude doctor` clean;
 3. **3c-6 + 3c-7** (approved/record): fill the TOOLS.md section and
    record the architecture verdict (keep `claude-*`; the cost
    trade-off documented).
+
+## 7. Implementation record & the passthrough adoption (2026-12-16)
+
+**Implemented (all approved items):**
+
+- **3c-1**: upgraded 2.1.330 → **2.1.347** (`claude update`);
+  `DISABLE_AUTOUPDATER=1` in the settings env block (deliberate
+  updates only).
+- **3c-2**: `03c_claude_code.sh` — anchor `claude-sonnet-5-5[1m]`
+  (verified: no retired-model warning), `ANTHROPIC_AUTH_TOKEN`
+  (Bearer — the prescribed gateway credential), deprecated
+  `ANTHROPIC_SMALL_FAST_MODEL` removed (with an explicit `del()` in
+  the merge so old keys don't survive), the key-reuse read and the
+  validation probe updated; 03c re-run (settings landed).
+- **3c-6**: TOOLS.md Claude Code section filled + the matrix column
+  added; REFERENCE synced (connection line, env table, anchors,
+  troubleshooting — 0 stale refs).
+- **3c-7 + the cache fix (adopted after the user's architecture
+  challenge)**: `02_litellm.sh` — the claude-* deployments switched
+  from `anthropic/<model>` (the SDK transform that strips
+  `cache_control`) to `custom_openai/<model>` +
+  `model_info.supported_endpoints: ["/v1/chat/completions",
+  "/v1/messages"]` + `cache_control_ttl: true` — LiteLLM's native
+  `/v1/messages` passthrough (`OpenAILikeAnthropicMessagesConfig`,
+  present in 1.113.2 — no upgrade needed). **Why `custom_openai/`**
+  (answered from the installed code): the model string selects the
+  LiteLLM handler, not the wire protocol; the passthrough gate only
+  fires for providers WITHOUT a built-in Anthropic handler
+  (`anthropic/` returns its native config first and never consults
+  the opt-in); the passthrough POSTs the Anthropic body **unchanged**
+  to `{api_base}/v1/messages` — the wire protocol is still Anthropic
+  Messages; only the auth header differs (Bearer vs x-api-key — both
+  officially accepted by MaaS).
+
+**Verification battery (2026-12-16):**
+
+- Cold-prefix pair through the production `claude-glm-5.3`:
+  request 2 read **4,096/4,110 tokens from cache** ✓
+- Signed thinking preserved through the passthrough ✓
+- Claude Code's captured body replayed (streaming + non-streaming):
+  **22,976-token cache reads** ✓
+- **Live `claude -p` with warm cache: per_tok 2.64e-07 — the
+  cache-read price ($0.006 vs $0.030 — ~5× reduction)** ✓
+- Full validation: **180/0/2 out of 182** (one transient deepseek
+  smoke on the first run — the documented pattern; passed on
+  re-run) ✓; OpenAI-side deployments untouched ✓
+
+**The debugging trail** (for the record): the "full price" first
+claude runs after the switch were cache **writes** (writes bill full
+input price; `cache_creation` never reports) — not failures. The
+captured-body replay + the shape matrix (single/3-block/2-block
+system shapes all cache directly on MaaS) isolated the truth:
+every layer works; the earlier runs were cold.
+
+**Council record**: the caching question went through the full
+council procedure (3 seats + synthesis, unanimous) — the seats'
+"inconclusive" verdict and ranked tests led directly to the
+falsification (the ~2,048-token minimum + the LiteLLM transform
+were both causal), and the user's skepticism ("is it really
+confirmed?") was vindicated at every step.
