@@ -56,22 +56,89 @@ User order: opencode → codex → **claude** → pi.
    `claude-sonnet-5-5[1m]` (the current generation) runs clean, no
    warning. Haiku 4.5 (deepseek's anchor) is still active — no
    change needed.
-6. **Gateway compat (the 3a carry-overs, closed)**:
-   - **Thinking**: LiteLLM maps Anthropic `thinking` to the
-     provider's reasoning parameter inbound; signed thinking blocks
-     have no Chat-Completions equivalent and are dropped on replay —
-     **no cross-turn thinking continuity** (the model reasons fresh
-     each turn). Claude Code auto-strips rejected signatures and
-     retries; escape hatch `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1`
-     only if signature-400s recur. Nothing to configure.
-   - **Prompt caching**: `cache_control` blocks are **dropped** on
-     the Chat-Completions translation; caching is whatever huawei_maas
-     does automatically (best-effort). Do not use
-     `LITELLM_ENABLE_ANTHROPIC_PROMPT_CACHING` (Anthropic/Bedrock
-     only). Leave the attribution block default (stable since
-     2.1.181).
-   - **`compatibility.cacheFormat`**: **not applicable** — an
-     opencode-only concept; Claude Code has no analogue.
+
+### 1a. The integration-architecture review (user question, 2026-12-16)
+
+*"What is the best way to plug MaaS into Claude Code — bare names,
+`claude-` prefix, `anthropic-` prefix; does Claude Code need
+mappings or accept external models?"* Answered by extensive research
+(Anthropic's llm-gateway-connect/protocol/model-config docs,
+LiteLLM's claude_non_anthropic_models tutorial + client_setup) plus
+local empirics:
+
+1. **MaaS speaks Anthropic Messages natively**: the claude-*
+   deployments point at
+   `https://api-ap-southeast-1.modelarts-maas.com/anthropic`
+   (`HUAWEI_MAAS_ANTHROPIC_API_BASE`) — a true Anthropic-protocol
+   endpoint, **not** the lossy translation path. Verified by probe:
+   `thinking: {"type":"enabled"}` is accepted and the response
+   carries a **signed thinking block** (`signature` present) —
+   native protocol behavior.
+2. **The naming verdicts**:
+   - **Bare names work** (verified: `glm-5.3` via `/v1/messages`
+     auto-translates and answers) but: the `/model` picker ignores
+     them (discovery keeps only IDs containing `claude` or
+     `anthropic`), every request fires the
+     `[claude-code:unrecognized_model]` diagnostic + the
+     unrecognized-model warning, the full modern Claude request
+     shape is sent (adaptive thinking etc. → 400-risk absorbed by
+     auto-retry), and a bare name shared between OpenAI and
+     Anthropic deployments is LiteLLM's documented random-routing
+     anti-pattern.
+   - **`anthropic-` prefix**: no advantage — same discovery pass,
+     same unrecognized status for capabilities, and more confusing
+     (reads as the vendor for a Huawei model).
+   - **`claude-` prefix (current)**: deterministic routing to the
+     dedicated Anthropic-protocol deployments + picker visibility.
+     The prefix alone does not change wire behavior (capability
+     recognition matches known Anthropic IDs, not prefixes) — that
+     is what the modelOverrides/behavesAs anchors provide.
+   - **Verdict: keep `claude-*`.**
+3. **Mapping requirements**: Claude Code accepts any model string
+   (it "can't tell which upstream you forward to" — documented), so
+   external models work without mapping; **but** the
+   `opus`/`sonnet`/`haiku` aliases MUST be pinned
+   (`ANTHROPIC_DEFAULT_*_MODEL`) or subagents and background tasks
+   resolve to built-in Anthropic IDs and fail on the gateway — our
+   env vars are required, not optional. `modelOverrides` is
+   Anthropic's documented mechanism for gateway aliases: correct
+   capability gating + silencing the unrecognized-model diagnostic.
+4. **The auth finding (must-fix)**: Anthropic's gateway docs
+   prescribe **`ANTHROPIC_AUTH_TOKEN`** (Bearer) over
+   `ANTHROPIC_API_KEY` (x-api-key) — LiteLLM's client-setup doc
+   names AUTH_TOKEN, and API_KEY carries interactive
+   approval-prompt semantics. We currently set ANTHROPIC_API_KEY →
+   switch proposed.
+5. **The cost trade-off (measured, new)**: the native anthropic
+   endpoint **accepts `cache_control` but delivers no cache
+   discounts** — two identical 2,021-token requests both billed at
+   full input price ($0.00284 = 2021 × 1.4e-06 exactly; zero
+   cache_creation/cache_read), while the OpenAI side of the same
+   model bills ~86–90% of warm prefixes at the cache-read rate
+   (the bare-name translation request rode it: ~12.8k of 14.8k
+   tokens discounted). Practical impact: the claude path pays
+   **~10× the per-request prefix cost** vs opencode/codex for the
+   same model (~$0.028 vs ~$0.003 per warm request at the ~20k
+   prefix) — the price of native protocol + signed thinking.
+   Documented as a TOOLS.md limitation; acceptable for a secondary
+   tool, worth knowing for heavy use.
+
+### 1b. Gateway compat (the 3a carry-overs — corrected by the architecture review)
+
+- **Thinking**: the earlier "mapped to reasoning, dropped on replay"
+  analysis applies to the **translation path only**. Our claude-*
+  path is native protocol: signed thinking blocks are returned.
+  Cross-turn signature replay validation is untested; Claude
+  Code's documented auto-retry strips rejected signatures, and
+  `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1` is the escape
+  hatch if signature-400s recur. Nothing to configure.
+- **Prompt caching**: `cache_control` is accepted natively (not
+  dropped by translation) but MaaS's anthropic endpoint delivers
+  no cache discounts (§1a.5) — full input price per request. Do not
+  use `LITELLM_ENABLE_ANTHROPIC_PROMPT_CACHING` (Anthropic/Bedrock
+  first-party only). Leave the attribution block default.
+- **`compatibility.cacheFormat`**: **not applicable** — an
+  opencode-only concept; Claude Code has no analogue.
 7. **Subagents work through the gateway** (client-side; the
    Explore/Agent tool resolves via the `opus`/`sonnet`/`haiku` aliases
    → our `ANTHROPIC_DEFAULT_*_MODEL` mappings). Optional
@@ -104,7 +171,7 @@ surprised us once), or (b) `DISABLE_AUTOUPDATER=1` and update
 deliberately via `update.sh` (consistent with the stack's update model;
 manual `claude update` still works).
 
-### 3c-2 [PROPOSE] The settings cleanup bundle
+### 3c-2 [PROPOSE — refined] The settings cleanup bundle
 
 - Anchor fix (verified): `claude-sonnet-4-5[1m]` →
   `claude-sonnet-5-5[1m]` (glm's modelOverrides key + picker
@@ -112,7 +179,26 @@ manual `claude update` still works).
   windows).
 - Remove the deprecated `ANTHROPIC_SMALL_FAST_MODEL` (the current
   `ANTHROPIC_DEFAULT_HAIKU_MODEL` is already set).
+- **Switch `ANTHROPIC_API_KEY` → `ANTHROPIC_AUTH_TOKEN`** (Bearer —
+  Anthropic's prescribed gateway credential; avoids the API_KEY
+  interactive approval-prompt semantics; LiteLLM's client-setup doc
+  names AUTH_TOKEN).
 - Touches: `03c_claude_code.sh` (the settings block), 03c re-run.
+
+### 3c-7 [KEEP — recorded] The integration architecture
+
+The extensive review (§1a) confirms the current design **is** the
+documented best practice for this stack: `claude-*` names (deterministic
+LiteLLM routing + picker visibility), native Anthropic-protocol
+deployments (MaaS's `/anthropic` endpoint — signed thinking verified),
+modelOverrides/behavesAs anchors (the documented capability mechanism),
+and the alias env vars (required for subagents/background tasks). Bare
+names and the `anthropic-` prefix are ranked below (§1a.2). The one
+trade-off — no cache discounts on the anthropic path (~10× the
+per-request prefix cost vs the OpenAI side, §1a.5) — is documented as
+a TOOLS.md limitation rather than changed: the alternative (bare names
+on the translation path) costs picker visibility, diagnostics noise,
+and the routing anti-pattern.
 
 ### 3c-3 [KEEP] MCP registrations (drawio + rea)
 
@@ -149,9 +235,10 @@ retired-model warning; end-to-end ok); `claude doctor` clean;
 
 ## 4. Questions for this gate
 
-1. **3c-1**: approve the 2.1.347 upgrade — and the auto-updater
-   posture: (a) vendor default (floats) or (b) `DISABLE_AUTOUPDATER=1`
-   + deliberate updates (recommended — matches the stack's update.sh
-   model)?
-2. **3c-2 + 3c-6**: apply the settings cleanup bundle (anchor fix +
-   deprecated-env removal) and fill the TOOLS.md section?
+1. **3c-1** (approved): upgrade to 2.1.347 + `DISABLE_AUTOUPDATER=1`.
+2. **3c-2** (refined — re-confirm): the settings bundle now also
+   switches `ANTHROPIC_API_KEY` → `ANTHROPIC_AUTH_TOKEN` alongside
+   the anchor fix and the deprecated-env removal.
+3. **3c-6 + 3c-7** (approved/record): fill the TOOLS.md section and
+   record the architecture verdict (keep `claude-*`; the cost
+   trade-off documented).
