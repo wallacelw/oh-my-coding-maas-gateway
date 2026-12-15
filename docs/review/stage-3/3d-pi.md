@@ -1,59 +1,122 @@
 # Stage 3d — Pi Agent (dossier)
 
-Status: **FOR REVIEW — research in flight**
-Built: 2026-12-16 · branch `opencode-v2` @ `c6b48d6` (VERSION 2.3.0)
+Status: **FOR REVIEW** — gate 3d
+Built: 2026-12-16 · branch `opencode-v2` @ `2c026ec` (VERSION 2.3.0)
 User order: opencode → codex → claude → **pi** (the last tool).
 
 ## Evidence base
 
-- **Live**: pi **1.4.0** (`~/.pi/agent/bin/pi`); `models.json` — the
-  LiteLLM provider (`openai-completions` API, `baseUrl
-  http://127.0.0.1:4000/v1`, the virtual key) with both models
-  (contextWindow 1000000, maxTokens 128000/384000) and **no modality
-  declarations**; `settings.json` — **`defaultModel: "deepseek-v3.2"`
-  is STALE** (a model that no longer exists in models.json — a
-  leftover from an older setup); `mcp.json` — drawio + rea;
-  skills dir present.
+- **Live**: pi **1.4.0**; `models.json` — the LiteLLM provider
+  (`openai-completions`, both models, contextWindow/maxTokens only —
+  **no `input` modality, no `reasoning` flag**); `settings.json` —
+  **stale `defaultModel: "deepseek-v3.2"`** (no longer exists);
+  `mcp.json` — drawio + rea; skills dir present.
 - **Local testing (2026-12-16)**: functional smoke, payload
-  measurement (SpendLogs), CLI surface survey.
-- **Research (in flight)**: latest version + changelog 1.4.0 → 1.6.0,
-  config surface, capabilities, MCP handling, gateway best practices.
+  measurement, CLI survey.
+- **Research (2026-12-16)**: the official repo/docs/changelog
+  (earendil-works/pi — the plan's "1.6.0 latest" was wrong),
+  models-configuration/settings/mcp docs, the compat-knob catalog.
 
-## 1. What the local testing established
+## 1. What the research and testing established
 
-1. **End-to-end works**: `pi -p "Reply with exactly: ok"` → "ok"
-   through the gateway (on glm — the stale defaultModel did not
-   break the run; pi fell back gracefully).
+1. **End-to-end works**: `pi -p` → gateway → `"ok"` (on glm — the
+   stale defaultModel fell back gracefully).
 2. **Payload is the leanest of all four tools**: ~**2.5k prompt
-   tokens** for the smoke — the MCP tool schemas are **not
-   inlined** (vs codex ~195k with rea, claude ~3.2k compact). The
-   lean-bundle question does not apply.
-3. **The stale defaultModel finding**: `settings.json` carries
-   `defaultModel: "deepseek-v3.2"` — a model that no longer exists
-   in models.json. Harmless today (graceful fallback observed) but
-   config debt; the fix is to point it at glm-5.3 (or remove it and
-   let the default resolve).
-4. **The CLI surface**: `pi update` (self/extensions/model catalogs),
-   `pi config`, `pi auth`, `pi mcp`, `pi install/remove` for
-   extensions; `--model <pattern>` supports `provider/id` and an
-   optional **`:thinking` suffix** — pi's per-model thinking
-   control (the effort-control mechanism to verify).
-5. **models.json has no modality declarations** — the image-in-glm
-   question (does pi gate pasted images per model?) is open.
+   tokens** — pi's MCP **codemode exposure** does not inline tool
+   schemas (vs codex ~195k with rea; claude ~3.2k compact). The
+   lean-bundle question does not apply; the default exposure is
+   the best token profile.
+3. **Version: latest is 1.10.0 (2026-12-11), not 1.6.0** — our
+   1.4.0 is six minors behind. The gap contains
+   gateway-relevant fixes: **LiteLLM `ContextWindowExceededError`
+   recognition (1.5.0)**, **non-OpenAI OpenAI-compatible providers
+   get the `system` role (1.6.0)** — directly relevant to LiteLLM
+   serving glm/deepseek, **gateway `upstream SSE stream failed`
+   errors retried (1.8.0)**, DeepSeek prompt/param fixes (1.7.0).
+   Breaking changes in the range are extension/SDK-facing, not
+   gateway.
+4. **pi HAS the modality declaration** (`input: ["text"] |
+   ["text","image"]` per model) — and our models.json declares
+   none: **deepseek is currently text-only BY DEFAULT** (pi's
+   default is `["text"]`), so pasted images in deepseek sessions
+   are silently replaced with a placeholder instead of reaching
+   the vision model. glm is correctly text-only by the same
+   default (accidentally right). pi's text-only behavior is
+   graceful (placeholder + TUI-only warning; no 400 — the best
+   image handling of the four tools once declared).
+5. **`reasoning: true` is missing on both models** — without it
+   pi's thinking control (`/thinking` levels off..max,
+   `defaultThinkingLevel: "medium"`, `--model id:level`) is
+   unavailable. Both models are in the gateway's
+   REASONING_MODELS catalog.
+6. **Capabilities (all default-off, by design)**: subagents —
+   **not built in** (third-party extensions; the README: pi
+   "skips features like sub-agents"); web search — **not built
+   in** (the `pi-web-access` extension + provider keys);
+   compaction — built in, default on; skills — built in, loaded
+   on demand.
+7. **Compat knobs exist** (`thinkingFormat`, `supportsReasoningEffort`,
+   `requiresToolsWithToolHistory` — "needed by some proxies in
+   front of Anthropic, such as older LiteLLM versions", etc.) —
+   the docs explicitly warn against enabling them speculatively:
+   "Confirm the request fields and response behavior against the
+   actual server." None needed today (the smoke works).
+8. **The stale defaultModel**: `settings.json` carries
+   `deepseek-v3.2` — a model that no longer exists. Harmless
+   (graceful fallback observed) but config debt.
 
-## 2. Items for decision (pending research)
+## 2. Items for decision
 
-- **3d-1 [PROPOSE]** Version posture: 1.4.0 → 1.6.0 (changelog +
-  breaking changes pending the research).
-- **3d-2 [PROPOSE]** Fix the stale `defaultModel` (config debt).
-- **3d-3 [QUESTION]** Capabilities audit: subagents, web search,
-  image/modality handling, thinking/effort control, compaction —
-  pending the research.
-- **3d-4 [KEEP?]** MCP registrations (drawio + rea) — measured
-  harmless (not inlined); confirm with the research.
-- **3d-5 [PROPOSE]** Fill the TOOLS.md Pi section (fold-in recorded
-  in plan.md) — completing the five-tool comparison.
+### 3d-1 [PROPOSE] Upgrade 1.4.0 → 1.10.0
 
-## 3. Questions for this gate
+Six minors behind; the gap contains the LiteLLM-overflow fix, the
+non-OpenAI system-role fix, and the SSE-retry fix — all directly
+relevant to this gateway. Via `pi update`.
 
-Pending the research lane — finalized with the dossier revision.
+### 3d-2 [PROPOSE] The models.json completion (03d generator)
+
+Extend the 03d model-entry generation with the two capability
+declarations, sourced from the existing catalog lists:
+- `input`: `["text", "image"]` for VISION_MODELS (deepseek —
+  fixes the silent image placeholdering), `["text"]` otherwise
+  (glm — explicit, no longer accidentally right).
+- `reasoning: true` for REASONING_MODELS (both) — enables pi's
+  thinking control.
+No compat knobs (per the docs' own warning).
+
+### 3d-2b [PROPOSE] Fix the stale defaultModel
+
+`settings.json` `defaultModel: "deepseek-v3.2"` → `"glm-5.3"`
+(a live fix; settings.json is pi's/user state — 03d does not
+manage it, by design).
+
+### 3d-3 [KEEP] Everything else at defaults
+
+Subagents off (not built in), web search off (extension),
+MCP codemode exposure (measured lean), compaction on, skills on,
+compat knobs unset, `defaultThinkingLevel: "medium"`.
+
+### 3d-4 [PROPOSE] Fill the TOOLS.md Pi section
+
+Completing the five-tool comparison (fold-in recorded in plan.md).
+
+## 3. Implementation & validation plan (approved items only)
+
+| Item | Touches |
+|---|---|
+| 3d-1 | `pi update` → 1.10.0; smoke re-run |
+| 3d-2 | `03d_pi.sh` (the models array generator), 03d re-run |
+| 3d-2b | live `settings.json` edit |
+| 3d-4 | TOOLS.md Pi section + matrix column; REFERENCE Pi section sync |
+
+Validation: 03d re-run (idempotent); `pi -p` smoke; the modality
+check (an image in a deepseek session reaches the model; glm gets
+the placeholder); thinking control present (`/thinking` or the
+`:level` suffix); `./scripts/05_validate.sh` full pass.
+
+## 4. Questions for this gate
+
+1. **3d-1**: approve the 1.10.0 upgrade?
+2. **3d-2 + 3d-2b + 3d-4**: apply the models.json completion
+   (input + reasoning via the 03d generator), fix the stale
+   defaultModel, and fill the TOOLS.md section?
