@@ -186,11 +186,14 @@ The settings block also makes Claude Code **recognize** the gateway's
 as `modelOverrides` values — unknown `claude-*` IDs hit the
 unrecognized-model path (per-session warnings, version-dependent refusals).
 `03c` anchors each gateway ID to a `[1m]`-suffixed known Anthropic ID
-(`claude-sonnet-4-5[1m]` → `claude-glm-5.3`,
+(`claude-sonnet-5-5[1m]` → `claude-glm-5.3`,
 `claude-haiku-4-5[1m]` → `claude-deepseek-v4.1-flash-1017`), adds
 `modelPicker` rows so `/model` lists the gateway models under their own
 labels, repoints the `opus`/`sonnet`/`haiku` aliases at the gateway models
-via `ANTHROPIC_DEFAULT_*_MODEL`, and enables gateway model discovery.
+via `ANTHROPIC_DEFAULT_*_MODEL`, authenticates with
+`ANTHROPIC_AUTH_TOKEN` (Bearer — the prescribed gateway credential),
+pins updates off (`DISABLE_AUTOUPDATER=1` — deliberate updates only),
+and enables gateway model discovery.
 Requests always carry the gateway's model IDs; the Anthropic anchors only
 feed Claude Code's client-side metadata (context window, capability
 defaults). Re-runs merge-preserve user-added env vars, `modelOverrides`
