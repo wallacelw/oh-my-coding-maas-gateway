@@ -261,13 +261,15 @@ model_list:
   # ── Anthropic deployments (for Claude Code CLI) ──
   - model_name: claude-glm-5.3             # claude- prefix
     litellm_params:
-      model: anthropic/glm-5.3             # custom provider prefix
+      model: custom_openai/glm-5.3         # + the passthrough opt-in below
       api_base: os.environ/HUAWEI_MAAS_ANTHROPIC_API_BASE
       api_key: os.environ/HUAWEI_MAAS_API_KEY
       tpm: 2000000
       rpm: 100
-    model_info:                            # manual — LiteLLM has no anthropic/<model> cost map
+    model_info:                            # manual — LiteLLM has no custom_openai/<model> cost map
       logo_url: "https://…/Huawei_Standard_logo.svg/…png"  # display-only icon override
+      supported_endpoints: ["/v1/chat/completions", "/v1/messages"]  # native /v1/messages passthrough opt-in
+      cache_control_ttl: true              # keep cache_control intact — enables Claude Code prompt caching
       max_tokens: 128000                   # max output (LiteLLM cost-map semantics)
       max_input_tokens: 1000000
       max_output_tokens: 128000
@@ -344,12 +346,16 @@ four tools can use the same underlying MaaS models:
 | Type | `model_name` | Provider model | Example |
 |------|------------|----------------|---------|
 | OpenAI | `{model}` | `huawei_maas/{model}` | `glm-5.3` → `huawei_maas/glm-5.3` |
-| Anthropic | `claude-{model}` | `anthropic/{model}` | `claude-glm-5.3` → `anthropic/glm-5.3` |
+| Anthropic | `claude-{model}` | `custom_openai/{model}` + passthrough opt-in | `claude-glm-5.3` → `custom_openai/glm-5.3` |
 
 The `claude-` prefix on Anthropic `model_name` avoids routing conflicts.
 LiteLLM routes by `model_name`, not by request format. Without the prefix,
 a `/v1/messages` request could hit the OpenAI deployment, triggering a broken
-Anthropic→OpenAI→Anthropic translation that drops content.
+Anthropic→OpenAI→Anthropic translation that drops content. The claude-*
+deployments use `custom_openai/` + `model_info.supported_endpoints`
+(containing `/v1/messages`) — LiteLLM's **native passthrough**: the
+Anthropic body is forwarded unchanged to MaaS's anthropic endpoint
+(`cache_control` breakpoints survive → Claude Code prompt caching works).
 
 **Provider display note** (1c review): the Admin UI derives each model's
 provider icon and text from the `litellm_params.model` prefix, so the
