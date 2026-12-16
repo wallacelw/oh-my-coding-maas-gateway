@@ -243,9 +243,21 @@ mkdir -p "$PI_DIR"
 
 # Build models array from MODELS
 # Format: model_name:tpm:rpm:max_tokens:max_input:max_output:input_cost:output_cost:cache_read_cost:cache_creation_cost
+# Per-model capability declarations (the 3d review): `input` — the modality
+# list from VISION_MODELS (pi's default is text-only, so an undeclared vision
+# model silently placeholder-pastes images; glm is declared text-only
+# explicitly); `reasoning` — from REASONING_MODELS (enables pi's /thinking
+# control and the --model id:level suffix). No compat knobs: the pi docs
+# warn against enabling them speculatively.
 MODELS_JSON="[]"
 for model_entry in "${MODELS[@]}"; do
   IFS=':' read -r model_name tpm rpm max_tokens max_input max_output input_cost output_cost cache_read_cost cache_creation_cost <<< "$model_entry"
+
+  is_vision=false
+  for v in "${VISION_MODELS[@]}"; do [ "$v" = "$model_name" ] && is_vision=true && break; done
+  is_reasoning=false
+  for r in "${REASONING_MODELS[@]}"; do [ "$r" = "$model_name" ] && is_reasoning=true && break; done
+  if [ "$is_vision" = true ]; then INPUT_JSON='["text", "image"]'; else INPUT_JSON='["text"]'; fi
 
   # Use max_input as contextWindow (total context). The catalog's max_tokens
   # field is the max OUTPUT per LiteLLM cost-map semantics — NOT the context.
@@ -253,7 +265,9 @@ for model_entry in "${MODELS[@]}"; do
                                     --arg name "$model_name" \
                                     --argjson cw "$max_input" \
                                     --argjson mt "$max_output" \
-    '. + [{"id": $id, "name": $name, "contextWindow": $cw, "maxTokens": $mt}]')
+                                    --argjson input "$INPUT_JSON" \
+                                    --argjson reasoning "$is_reasoning" \
+    '. + [{"id": $id, "name": $name, "contextWindow": $cw, "maxTokens": $mt, "input": $input, "reasoning": $reasoning}]')
 done
 
 # Build the full config

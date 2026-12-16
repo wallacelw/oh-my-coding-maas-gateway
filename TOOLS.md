@@ -5,9 +5,8 @@ can do, and — just as important — what it cannot do in this deployment.
 All tools route through the LiteLLM gateway to Huawei MaaS, so several
 limits are shared.
 
-**Status**: the opencode, Codex, and Claude Code sections are verified
-(stage-3 reviews 3a/3b/3c, 2026-12-15/16). The Pi section is a
-placeholder that fills in as its stage review (3d) completes.
+**Status**: all five tool sections are verified (stage-3 reviews
+3a/3b/3c/3d, 2026-12-15/17). The comparison is complete.
 
 ## Shared backbone (applies to every tool)
 
@@ -30,23 +29,23 @@ placeholder that fills in as its stage review (3d) completes.
 
 ## At a glance
 
-| Capability | opencode + slim | opencode standalone | Codex CLI | Claude Code |
-|---|---|---|---|---|
-| Connection | Chat Completions via LiteLLM | Chat Completions via LiteLLM | Responses API, bridged by LiteLLM | `/v1/messages` — native passthrough (Anthropic body unchanged) |
-| Reasoning control | per-agent variants (`high`/`low`) | none (model default) | `model_reasoning_effort` (glm `high`/`low`; deepseek none) | picker/effort (cosmetic for glm on this endpoint) |
-| Agents | 8 (orchestrator, oracle, council, librarian, explorer, designer, fixer, observer) | opencode built-ins only | none (subagents disabled) | subagents (client-side Explore/Agent tool) |
-| Subagents | yes — native + advisory chains (depth 2 → @observer) | yes — native task tool | **no** | yes — via the alias mappings |
-| Council / consensus | yes — 3 councillors (alpha/beta/gamma) | no | no | no |
-| Web search | **yes** — tinyfish (zero-key) | **yes** — tinyfish | **no** (needs an OpenAI backend) | **no** (Anthropic server-side only) |
-| Image input, deepseek sessions | inline (vision works) | inline (vision works) | inline (vision works) | inline (vision works) |
-| Image input, glm sessions | saved to disk + delegated to @observer | **400** (no interception without the plugin) | path-referenced (never inlined; shell analysis possible) | **400 + poisons the session** (no client-side gating — use deepseek for images) |
-| Prompt caching | provider cache, automatic (~90% warm reads) | provider cache, automatic | provider cache, automatic | **explicit, system-block breakpoints — works through the passthrough** (~5× cheaper warm requests) |
-| MCP servers registered | drawio + rea | drawio + rea | none (lean — add via `04_skills_mcps.sh`) | drawio + rea (~3.2k tokens — compact) |
-| Skills installed | drawio, gateway companion, reverse-engineering-anything | (same config; skill loading is opencode core) | none from this repo (lean; codex bundled skills remain, default) | drawio, gateway companion, reverse-engineering-anything |
-| Compaction | summary-based (native N/A via LiteLLM) | summary-based | local (remote compaction unsupported for MaaS) | Claude Code auto-compact (`context_management` beta) |
-| Background / task tools | `task_status` / `task_cancel` / `task_reply` / `task_report` (slim, native mode) | opencode native background | unified exec, background terminals | background tasks (haiku alias) |
-| Sandbox | permissions config | permissions config | bubblewrap (`read-only` / `workspace-write` / `danger-full-access`) + approval policies | permission prompts + bash controls |
-| Update behavior | notify (never auto-installs); slim toast (never installs) | notify | npm install + startup check | `DISABLE_AUTOUPDATER=1` — deliberate updates only |
+| Capability | opencode + slim | opencode standalone | Codex CLI | Claude Code | Pi |
+|---|---|---|---|---|---|
+| Connection | Chat Completions via LiteLLM | Chat Completions via LiteLLM | Responses API, bridged by LiteLLM | `/v1/messages` — native passthrough (Anthropic body unchanged) | Chat Completions via LiteLLM (`openai-completions`) |
+| Reasoning control | per-agent variants (`high`/`low`) | none (model default) | `model_reasoning_effort` (glm `high`/`low`; deepseek none) | picker/effort (cosmetic for glm on this endpoint) | `/thinking` levels + `--model id:level` (glm `low`/`high`/`max`; default `high` — `medium` 400s on MaaS) |
+| Agents | 8 (orchestrator, oracle, council, librarian, explorer, designer, fixer, observer) | opencode built-ins only | none (subagents disabled) | subagents (client-side Explore/Agent tool) | none (not built in — extensions exist) |
+| Subagents | yes — native + advisory chains (depth 2 → @observer) | yes — native task tool | **no** | yes — via the alias mappings | **no** (third-party extensions only) |
+| Council / consensus | yes — 3 councillors (alpha/beta/gamma) | no | no | no | no |
+| Web search | **yes** — tinyfish (zero-key) | **yes** — tinyfish | **no** (needs an OpenAI backend) | **no** (Anthropic server-side only) | **no** (the `pi-web-access` extension + provider keys) |
+| Image input, deepseek sessions | inline (vision works) | inline (vision works) | inline (vision works) | inline (vision works) | inline (vision works — declared `input`) |
+| Image input, glm sessions | saved to disk + delegated to @observer | **400** (no interception without the plugin) | path-referenced (never inlined; shell analysis possible) | **400 + poisons the session** (no client-side gating — use deepseek for images) | **placeholder (no 400) + bash-tool analysis** — the best handling |
+| Prompt caching | provider cache, automatic (~90% warm reads) | provider cache, automatic | provider cache, automatic | **explicit, system-block breakpoints — works through the passthrough** (~5× cheaper warm requests) | provider cache, automatic |
+| MCP servers registered | drawio + rea | drawio + rea | none (lean — add via `04_skills_mcps.sh`) | drawio + rea (~3.2k tokens — compact) | drawio + rea (**codemode exposure — schemas not inlined, ~2.5k payload — the leanest**) |
+| Skills installed | drawio, gateway companion, reverse-engineering-anything | (same config; skill loading is opencode core) | none from this repo (lean; codex bundled skills remain, default) | drawio, gateway companion, reverse-engineering-anything | present (on-demand loading) |
+| Compaction | summary-based (native N/A via LiteLLM) | summary-based | local (remote compaction unsupported for MaaS) | Claude Code auto-compact (`context_management` beta) | built in, default on |
+| Background / task tools | `task_status` / `task_cancel` / `task_reply` / `task_report` (slim, native mode) | opencode native background | unified exec, background terminals | background tasks (haiku alias) | codemode (built-in extension) |
+| Sandbox | permissions config | permissions config | bubblewrap (`read-only` / `workspace-write` / `danger-full-access`) + approval policies | permission prompts + bash controls | permission gates (`tool_call`/`tool_result`) |
+| Update behavior | notify (never auto-installs); slim toast (never installs) | notify | npm install + startup check | `DISABLE_AUTOUPDATER=1` — deliberate updates only | `pi update` (self/extensions/model catalogs) |
 
 ## opencode + slim plugin (the primary tool)
 
@@ -222,13 +221,42 @@ updates via `update.sh` / `claude update`).
 - The anthropic endpoint's `cache_creation_input_tokens` never
   reports writes — judge caching by `cache_read_input_tokens`.
 
-## Pi Agent *(placeholder — stage 3d review pending)*
+## Pi Agent
 
-Current known state (to be verified and expanded in the 3d review):
+`pi` **1.10.0** (npm `@earendil-works/pi-coding-agent`) — the minimal,
+extensible agent harness.
 
-- pi 1.4.0 installed (upstream 1.6.0 — bump decision pending).
-- Connects through LiteLLM (`~/.pi/agent/models.json`);
-  drawio + rea MCP registered (`~/.pi/agent/mcp.json`).
-- Open questions for 3d: version bump, models.json/compat knobs,
-  subagent/websearch/compaction capabilities, the same modality
-  questions answered for Codex in 3b.
+### Capabilities
+
+- **Minimal agentic core**: read / bash / edit / write / grep / find /
+  ls + the built-in `codemode` extension — small payloads, fast
+  starts.
+- **Thinking control**: `/thinking` levels (off..max) and the
+  `--model id:level` suffix, enabled by the `reasoning: true`
+  declaration. **glm accepts `low`/`high`/`max`** — pi's default
+  `medium` 400s on MaaS, so the deployment default is `high`
+  (deepseek ignores the effort field).
+- **Image handling — the best of the five tools**: deepseek sessions
+  get images inline (declared `input: ["text","image"]`); glm
+  sessions get a **placeholder per request (no upstream 400**,
+  TUI-only warning) — and the agentic model can still analyze the
+  file via its bash tool (verified: glm decoded a PNG's dominant
+  colors with PIL).
+- **MCP via codemode exposure**: drawio + rea registered but their
+  schemas are **not inlined** — the leanest payload of all five
+  tools (~2.5k tokens); tools are reached through codemode scripts.
+- Compaction built in (default on); skills loaded on demand.
+- Per-model capability declarations (`input`, `reasoning`) are
+  generated by `03d` from the gateway catalog's `VISION_MODELS` /
+  `REASONING_MODELS` lists.
+
+### Limitations
+
+- **No subagents** — not built in (by design: pi "skips features like
+  sub-agents"); third-party extensions exist if ever needed.
+- **No web search** — not built in; the `pi-web-access` extension +
+  provider keys would be required.
+- **glm thinking levels restricted to `low`/`high`/`max`** (MaaS
+  constraint — pi's `medium` default must stay overridden).
+- No compat knobs set — the pi docs warn against enabling them
+  speculatively; add one only on a concrete gateway error.

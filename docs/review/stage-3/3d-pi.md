@@ -120,3 +120,38 @@ the placeholder); thinking control present (`/thinking` or the
 2. **3d-2 + 3d-2b + 3d-4**: apply the models.json completion
    (input + reasoning via the 03d generator), fix the stale
    defaultModel, and fill the TOOLS.md section?
+
+## 5. Implementation record & verification (2026-12-17)
+
+**Implemented (all approved items):**
+
+- **3d-1**: pi 1.4.0 → **1.10.0** (`pi update pi`).
+- **3d-2**: `03d_pi.sh` — the models array generator now emits the
+  capability declarations from the catalog lists: `input`
+  (`["text","image"]` for VISION_MODELS, `["text"]` otherwise) +
+  `reasoning: true` (REASONING_MODELS). 03d re-run; idempotent.
+- **3d-2b**: the stale `defaultModel: "deepseek-v3.2"` →
+  `"glm-5.3"` (live settings.json — pi's own file, not managed by
+  03d by design).
+- **3d-4**: TOOLS.md Pi section + the fifth matrix column — **the
+  five-tool comparison is complete**; REFERENCE Pi section synced
+  (capability declarations, Thinking Levels, Image Handling).
+
+**A finding during verification (fixed)**: pi 1.10.0 sends
+`reasoning_effort` (the `reasoning: true` declaration working as
+intended) with its default **medium** level — which MaaS rejects
+for glm ("reasoning_effort must be [low, high, max]") → 400 on
+every request. Fixed: `defaultThinkingLevel: "high"` in
+settings.json (the gateway's glm standard; deepseek ignores the
+field). Verified: smoke ok.
+
+**Verification battery (2026-12-17):**
+
+- Smoke: `"ok"` ✓ (with the fixed default level)
+- Image → deepseek: "Magenta" via the declared vision ✓
+- Image → glm: **no 400** — the placeholder kept the bytes out of
+  the request, and **glm analyzed the file via bash + PIL**
+  (session-log-proven tool call — the same computational analysis
+  as codex's glm; the best image handling of the four tools)
+- Thinking control: the `:high` suffix accepted ✓
+- 03d idempotent ✓; full validation **180/0/2 out of 182** ✓

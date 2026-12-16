@@ -1023,7 +1023,34 @@ Pi reads `models.json` on startup. The `providers.LiteLLM` block defines:
 - `baseUrl`: `http://127.0.0.1:4000/v1`
 - `api`: `openai-completions`
 - `apiKey`: virtual key (minted by `03d_pi.sh`, alias "pi")
-- `models[]`: all models from `models.sh` with `contextWindow` and `maxTokens`
+- `models[]`: all models from `models.sh` with `contextWindow`,
+  `maxTokens`, and the capability declarations (the 3d review):
+  - `input`: the modality list — `["text", "image"]` for
+    `VISION_MODELS` (deepseek), `["text"]` otherwise (glm). Without
+    the declaration pi defaults every model to text-only, silently
+    placeholder-pasting images in vision sessions.
+  - `reasoning`: `true` for `REASONING_MODELS` (both) — enables
+    pi's thinking control (`/thinking` levels, the
+    `--model id:level` suffix).
+
+### Thinking Levels
+
+Pi's `/thinking` control offers off/minimal/low/medium/high/xhigh/max,
+clamped per model. **MaaS accepts only `low`/`high`/`max` for glm** —
+pi's default `medium` 400s ("reasoning_effort must be [low, high,
+max]"), so `settings.json` carries `defaultThinkingLevel: "high"`
+(the gateway's glm standard; deepseek ignores the effort field).
+No compat knobs are set — the pi docs warn against enabling them
+speculatively.
+
+### Image Handling
+
+The best of the four tools: pasted/read images in **deepseek** sessions
+are sent inline (vision works, declared via `input`); in **glm**
+sessions the image is replaced with a placeholder per request (no
+upstream 400, TUI-only warning) — and the agentic model can still
+analyze the file via its bash tool (verified: glm decoded a PNG's
+dominant colors with PIL).
 
 ### Prerequisites
 
