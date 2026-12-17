@@ -151,9 +151,15 @@ if [ "$BUNDLES_ONLY" = true ]; then
   if [ "$REMOVE_OPENCODE" = true ] && [ "$REMOVE_CODEX" = true ] && [ "$REMOVE_CLAUDE" = true ] && [ "$REMOVE_PI" = true ]; then
     if [ "$DRY_RUN" = true ]; then
       log_dim "  Would run: rea uninstall (global) + npm uninstall -g rea-agents @drawio/mcp"
+      log_dim "  Would remove: ~/.agents/skills/reverse-engineer-anything (shared REA skill)"
     else
       command -v rea &>/dev/null && { timeout 120 rea uninstall 2>/dev/null || true; } || true
       command -v npm &>/dev/null && npm uninstall -g rea-agents @drawio/mcp 2>/dev/null || true
+      # Belt-and-braces (mirrors the full-uninstall path below): rea
+      # uninstall normally covers this, but the dir orphans when the rea
+      # binary is already gone. remove_path no-ops when absent.
+      remove_path "$HOME/.agents/skills/reverse-engineer-anything" "shared REA skill"
+      rmdir "$HOME/.agents/skills" 2>/dev/null || true
     fi
   fi
   # NodeSource Node is intentionally left installed — it is a shared runtime.
@@ -329,7 +335,21 @@ if [ "$REMOVE_OPENCODE" = true ]; then
   # v2 runtime footprint: cache (bin/, npm/), data (opencode.db, storage/,
   # repos/, log/) and local state dirs.
   remove_path "$HOME/.cache/opencode" "cache"
-  remove_path "$HOME/.local/share/opencode" "data"
+  # Session data (sessions, storage, the local DB): prompted like bun —
+  # the other three tools preserve their session data on uninstall, and
+  # silent deletion is data loss. AUTO_YES removes (full-uninstall intent).
+  if [ -d "$HOME/.local/share/opencode" ]; then
+    if [ "$DRY_RUN" = true ]; then
+      log_dim "  Would remove: $HOME/.local/share/opencode/ (session data — prompted)"
+    elif [ "${AUTO_YES:-false}" = true ]; then
+      rm -rf "$HOME/.local/share/opencode"
+      log_ok "Removed session data: $HOME/.local/share/opencode/"
+    elif is_interactive && prompt_yesno "Remove opencode session data at ~/.local/share/opencode? (sessions + storage — kept by default)" n; then
+      rm -rf "$HOME/.local/share/opencode" && log_ok "Removed session data: $HOME/.local/share/opencode/"
+    else
+      log_dim "Keeping session data: $HOME/.local/share/opencode/ (default — remove manually if wanted)"
+    fi
+  fi
   remove_path "$HOME/.local/state/opencode" "local state"
   if [ "$DRY_RUN" = true ]; then
     log_dim "  Would remove: $HOME/.opencode/ (binary)"

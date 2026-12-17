@@ -128,7 +128,7 @@ Pi), see **[TOOLS.md](./TOOLS.md)**.
 | 04 | `04_skills_mcps.sh` | Install companion skill + agent tool bundles (REA, drawio) into detected coding agents — the opt-in installer under the lean-all default (--dry-run, --no-skill, --no-rea, --no-drawio, --yes, --refresh-only, --strict, --skip-<tool>); `--remove [--skill] [--rea] [--drawio] [--tool=LIST] [--purge]` = per-tool, per-bundle removal (interactive menu defaults to [none]); stale copies refreshed on re-run; exit 0 clean / 1 companion-strict-or-remove / 3 bundle issues without --strict |
 | 05 | `05_validate.sh` | Validate all components incl. bundle registrations, section H (--litellm-only, --opencode-only, --codex-only, --claude-code-only, --pi-only for scoped checks; --skip-opencode, --skip-codex, --skip-claude-code, --skip-pi, --skip-bundles for partial runs) |
 | — | *(removed 2026-12-18)* | `06_backup.sh` and `07_dashboard_shots.sh` removed for leanness — DB dumps are manual (see *Database dump & restore* below); dashboard validation is done by the user directly in Grafana |
-| — | `update.sh` | Check and update installed components (--check, --all, --dry-run). Shows the project version and a per-component current-vs-latest table. Groups into Coding Tools (opencode, slim, Codex, Claude Code, Pi, plus display-only bundle-pin drift rows for `rea-agents` and `@drawio/mcp` — never auto-updated, pins move via repo releases; opencode's version source is the npm package `@opencode/cli`, and an opencode update re-runs `03a_opencode.sh`, with opencode ordered before slim — a slim update refuses when opencode < 2.3.0 unless opencode is updated in the same run) and Infrastructure (LiteLLM, Grafana, Prometheus — active docker-method updates that bump the compose pin, pull, restart, and commit; PostgreSQL — pinned, display-only, never auto-updated). Does not touch keys or passwords; the slim and docker methods also bump pinned versions in tracked files (including the version references in these docs) and commit those changes |
+| — | `update.sh` | Check and update installed components (--check, --all, --dry-run, --no-commit). Shows the project version and a per-component current-vs-latest table. Groups into Coding Tools (opencode, slim, Codex, Claude Code, Pi, plus display-only bundle-pin drift rows for `rea-agents` and `@drawio/mcp` — never auto-updated, pins move via repo releases; opencode's version source is the npm package `@opencode/cli`, and an opencode update re-runs `03a_opencode.sh`, with opencode ordered before slim — a slim update refuses when opencode < 2.3.0 unless opencode is updated in the same run) and Infrastructure (LiteLLM, Grafana, Prometheus — active docker-method updates that bump the compose pin, pull, restart, and commit; PostgreSQL — pinned, display-only, never auto-updated). Does not touch keys or passwords; the slim and docker methods also bump pinned versions in tracked files (including the version references in these docs) and commit those changes — `--no-commit` applies the updates but leaves the pin changes uncommitted for manual review |
 | — | `install-skill.sh` | Install any skill into all detected coding agents (--name=<name>, --source=<path-or-url>, --dry-run). Standalone utility, single SKILL.md only — not called by 04_skills_mcps.sh (which uses helpers/skills.sh directly, including directory bundles) |
 | — | `helpers/prereqs.sh` | Shared prerequisite installation helpers (prereq_ensure_apt/bun/npm/docker/node_mcp — pi-managed Node trees excluded; npm_install_global writable-prefix-or-sudo shared by 03b/03c/03d/04), sourced by bootstrap.sh and steps 01–05 |
 | — | `helpers/keys.sh` | Key resolution + virtual key minting (resolve_master_key, mint_or_reuse_key), MaaS key validation (validate_maas_key) |
@@ -1192,7 +1192,7 @@ captured at session start.
 | opencode config | `~/.config/opencode/opencode.json` | `--tool=opencode` |
 | slim plugin config | `~/.config/opencode/oh-my-opencode-slim.json` | `--tool=opencode` |
 | opencode CLI/service state | `~/.config/opencode/cli.json`, `~/.config/opencode/service.json` | `--tool=opencode` |
-| opencode v2 runtime dirs | `~/.cache/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode` | `--tool=opencode` |
+| opencode v2 runtime dirs | `~/.cache/opencode`, `~/.local/share/opencode` (session data — prompted, kept by default), `~/.local/state/opencode` | `--tool=opencode` |
 | codex config | `~/.codex/config.toml` | `--tool=codex` |
 | codex model catalog | `~/.codex/model_catalog.json` | `--tool=codex` |
 | codex env | `~/.codex/.env` | `--tool=codex` |
@@ -1201,7 +1201,7 @@ captured at session start.
 | pi config | `~/.pi/agent/models.json` | `--tool=pi` |
 | agent skill dirs | `~/.config/opencode/skills/`, `~/.codex/skills/`, `~/.pi/agent/skills/`, `~/.claude/skills/` | `--tool=<t>` (companion + drawio skills; REA skill — claude's personal dir at `--tool=claude`, shared `~/.agents` dir only at `--tool=all`/`--all`) |
 | REA/drawio MCP registrations | per-tool configs | `--tool=<t>` |
-| shared REA skill dir | `~/.agents/skills/reverse-engineer-anything` | `--tool=all` / `--all` (with global cleanup) |
+| shared REA skill dir | `~/.agents/skills/reverse-engineer-anything` | `--tool=all` / `--all` (with global cleanup; `--bundles --tool=all` also covers it) |
 | pi MCP config | `~/.pi/agent/mcp.json` | `--tool=pi` (deleted when empty after unregistration) |
 | Docker containers + volumes + images | — | `--docker` |
 | Repository (`.env`, configs, scripts) | `$PROJECT_DIR` | `--repo` |
@@ -1209,7 +1209,10 @@ captured at session start.
 Binaries, configs, `.bashrc` entries, and backup files (`*.bak.*`) are
 removed; runtimes (bun, pi-node) are removed only after confirmation. Global
 `rea`/npm packages and the shared `~/.agents` skill dir are removed only when
-all agents are removed; NodeSource Node is left installed. Full flag reference
+all agents are removed; NodeSource Node is left installed. The `.env`
+virtual-key records are **preserved** on tool uninstall — the LiteLLM keys
+survive in the DB (only `--docker`/`--all` destroy them), so a reinstall
+reuses the same key via the 03x scripts' .env-first chain. Full flag reference
 and examples: see [INSTALLATION.md § Uninstall](./INSTALLATION.md#uninstall).
 Bundle-only removal (`--bundles --tool=<t|all>`) is covered in the
 [Agent Tool Bundles](#agent-tool-bundles) lifecycle section.

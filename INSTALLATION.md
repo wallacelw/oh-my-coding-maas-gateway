@@ -568,6 +568,7 @@ are grouped into two categories:
 ./scripts/update.sh --check      # show version table only
 ./scripts/update.sh --all        # update all with updates available
 ./scripts/update.sh --dry-run    # show what would be updated, no changes
+./scripts/update.sh --no-commit  # apply updates, leave the pin changes uncommitted for review
 ```
 
 This does NOT touch passwords, API keys, or virtual keys — it updates
@@ -597,6 +598,10 @@ No flags → interactive menu. Configs and `.bashrc` entries are removed.
 Binaries (opencode, codex, claude, pi) and runtimes (bun, pi-node) are
 removed where possible — npm binaries installed with sudo may survive
 (uninstall warns and prints the remaining path; remove those manually).
+opencode's session data (`~/.local/share/opencode`) is prompted — kept
+by default, like the other three tools' session data; `--yes` removes it.
+The `.env` virtual-key records are preserved (the keys survive in the
+DB — a reinstall reuses them).
 
 ```bash
 ./scripts/uninstall.sh --all --dry-run   # preview

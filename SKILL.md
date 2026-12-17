@@ -55,7 +55,7 @@ reference (purpose, domain, behavior), see [REFERENCE.md in the repo root — §
 | Script | Key flags |
 |--------|-----------|
 | `scripts/bootstrap.sh` | `--tool=`, `--virtual-key=`, `--api-key=`, `-y`/`--yes`, `--dry-run`, `--no-skill`, `--no-bundles` |
-| `scripts/update.sh` | `--check`, `--all`, `--dry-run` |
+| `scripts/update.sh` | `--check`, `--all`, `--dry-run`, `--no-commit` |
 | `scripts/04_skills_mcps.sh` | `--yes`, `--dry-run`, `--no-skill`, `--no-rea`, `--no-drawio`, `--refresh-only`, `--strict`, `--skip-<tool>`, `--remove [--skill] [--rea] [--drawio] [--tool=LIST] [--purge]` |
 | `scripts/05_validate.sh` | `--litellm-only`, `--opencode-only`, `--codex-only`, `--claude-code-only`, `--pi-only`, `--skip-opencode`, `--skip-codex`, `--skip-claude-code`, `--skip-pi`, `--skip-bundles`, `--dry-run` |
 | `scripts/install-skill.sh` | `--name=`, `--source=`, `--dry-run` |
@@ -201,7 +201,12 @@ the Admin UI (`http://127.0.0.1:4000/ui`) if rotating.
 the API key in their tool's config.
 
 **Step 5**: Remind the user they can view all keys at
-`http://127.0.0.1:4000/ui` (login: the admin account created via /user/update — password recorded in .env as LITELLM_UI_PASSWORD, Proxy Auth section; env-credential login is disabled, the master key cannot sign in).
+`http://127.0.0.1:4000/ui` (login: the admin account created via /user/update — password recorded in .env as LITELLM_UI_PASSWORD, LiteLLM Gateway section; env-credential login is disabled, the master key cannot sign in).
+
+**Where keys live**: the four coding-tool virtual keys are recorded in
+`.env` (the Coding Tools section — the single credential record).
+Re-running the matching 03x script re-mints and re-records a key when
+needed (e.g. after `uninstall.sh --docker` or a master-key rotation).
 
 ---
 
@@ -237,8 +242,8 @@ pricing, add it to the `OFF_PEAK_PRICING` array. If it accepts image input,
 add it to the `VISION_MODELS` array and set `modalities` to include
 `image` in `input` on its `opencode.json.template` entries. Update
 `configs/opencode/oh-my-opencode-slim.json.template` only if agents should be
-assigned the new model. Then regenerate (this creates 2N deployments per model,
-two per API key — one per format):
+assigned the new model. Then regenerate (this creates 2 deployments per
+model — one per format, single key):
 ```bash
 ./scripts/02_litellm.sh
 ./scripts/05_validate.sh
@@ -345,6 +350,7 @@ container may have loaded a config without `off_peak_pricing` blocks — check
 | opencode config invalid or wrong shape (v1-era flat MCP block, `permission` object, `agent.*.disable`) | `./scripts/03a_opencode.sh` (rewrites the v2 config and migrates legacy MCP entries) |
 | `opencode < 2.3.0` (validation floor failure) | `./scripts/03a_opencode.sh` (upgrades the binary in place) |
 | Stale models in tool configs after a catalog change | `./scripts/03a_opencode.sh && ./scripts/03d_pi.sh` to regenerate configs from current catalog |
+| Tool virtual key invalid (after `--docker`/`--all` uninstall or a master-key rotation) | Re-run the matching 03x script — it re-mints the key and re-records it in `.env` |
 
 ## Remote Access
 

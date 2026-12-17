@@ -15,9 +15,9 @@ set -euo pipefail
 # offers selective updates. Does NOT touch passwords, API keys, or
 # virtual keys. Updates binaries, npm packages, and Docker images; the
 # slim and docker methods also bump pinned versions in tracked files
-# (03a_opencode.sh, config templates, docker-compose.yml, and — for slim —
-# the INSTALLATION.md/REFERENCE.md version references), commit those
-# changes, and regenerate the affected tool configs.
+# (helpers/versions.sh, config templates, docker-compose.yml, and — for
+# slim — the INSTALLATION.md/REFERENCE.md version references), commit those
+# changes (unless --no-commit), and regenerate the affected tool configs.
 #
 # Standalone: yes — ./scripts/update.sh
 
@@ -35,6 +35,7 @@ PROJECT_VERSION=${PROJECT_VERSION:-unknown}
 CHECK_ONLY=false
 UPDATE_ALL=false
 DRY_RUN=false
+NO_COMMIT=false
 OPENCODE_UPDATE_SELECTED=false
 
 for arg in "$@"; do
@@ -42,13 +43,16 @@ for arg in "$@"; do
     --check)      CHECK_ONLY=true ;;
     --all)        UPDATE_ALL=true ;;
     --dry-run)    DRY_RUN=true ;;
+    --no-commit)  NO_COMMIT=true ;;
     --help|-h)
-      echo "Usage: ./scripts/update.sh [--check|--all|--dry-run]"
+      echo "Usage: ./scripts/update.sh [--check|--all|--dry-run|--no-commit]"
       echo ""
-      echo "  (no flags)  Interactive: show versions, ask which to update"
-      echo "  --check     Show version table only, don't update"
-      echo "  --all       Update all components with updates available"
-      echo "  --dry-run   Show what would be updated, make no changes"
+      echo "  (no flags)    Interactive: show versions, ask which to update"
+      echo "  --check       Show version table only, don't update"
+      echo "  --all         Update all components with updates available"
+      echo "  --dry-run     Show what would be updated, make no changes"
+      echo "  --no-commit   Apply updates but leave the pin-file changes uncommitted"
+      echo "                (review with git status, commit manually)"
       exit 0
       ;;
     *) log_error "Unknown flag: $arg"; exit 1 ;;
@@ -524,9 +528,13 @@ update_component() {
         "$PROJECT_DIR/INSTALLATION.md"
       sed -i 's|`oh-my-opencode-slim` (v\?[0-9]\+\.[0-9]\+\.[0-9]\+|`oh-my-opencode-slim` (v'"${new_ver}"'|' \
         "$PROJECT_DIR/REFERENCE.md"
-      git -C "$PROJECT_DIR" commit --only scripts/helpers/versions.sh configs/opencode/oh-my-opencode-slim.json.template INSTALLATION.md REFERENCE.md \
-        -m "Bump SLIM_VERSION to $new_ver" --quiet 2>/dev/null \
-        || log_warn "Commit failed for slim version bump"
+      if [ "$NO_COMMIT" = true ]; then
+        log_warn "--no-commit: pin changes left uncommitted — review with git status and commit manually"
+      else
+        git -C "$PROJECT_DIR" commit --only scripts/helpers/versions.sh configs/opencode/oh-my-opencode-slim.json.template INSTALLATION.md REFERENCE.md \
+          -m "Bump SLIM_VERSION to $new_ver" --quiet 2>/dev/null \
+          || log_warn "Commit failed for slim version bump"
+      fi
       # Re-apply opencode configs from repo templates. The slim installer
       # preserves the existing config (stale $schema version) and rewrites
       # opencode.json with looser permissions; 03a_opencode.sh regenerates
@@ -548,8 +556,12 @@ update_component() {
       log_warn "Updating image tag in tracked file docker-compose.yml"
       backup_with_prune "$PROJECT_DIR/docker-compose.yml" >/dev/null
       sed -i "s|image: ${image_prefix}:${tag_prefix}.*|image: ${image_prefix}:${tag_prefix}${new_ver}|" "$PROJECT_DIR/docker-compose.yml"
-      git -C "$PROJECT_DIR" commit --only docker-compose.yml -m "Bump ${image_prefix} to ${tag_prefix}${new_ver}" --quiet 2>/dev/null \
-        || log_warn "Commit failed for docker-compose.yml"
+      if [ "$NO_COMMIT" = true ]; then
+        log_warn "--no-commit: docker-compose.yml tag change left uncommitted — review with git status and commit manually"
+      else
+        git -C "$PROJECT_DIR" commit --only docker-compose.yml -m "Bump ${image_prefix} to ${tag_prefix}${new_ver}" --quiet 2>/dev/null \
+          || log_warn "Commit failed for docker-compose.yml"
+      fi
 
       # Pull and restart
       run_filtered "docker" docker compose -f "$PROJECT_DIR/docker-compose.yml" pull "$service" || { log_error "$name pull failed"; return 1; }
