@@ -12,11 +12,13 @@ limits are shared.
 
 - **Connection**: LiteLLM proxy (`127.0.0.1:4000`) → Huawei MaaS, single
   account key, 2 deployments per model (full pool + documented sharing).
-- **Models**: `glm-5.3` (flagship reasoning, text-only, always thinks —
-  `low` = enhanced thinking, `high` = deep) and
-  `deepseek-v4.1-flash-1017` (fast, vision-capable, thinking at the
-  provider default — `reasoning_effort` is ignored by MaaS for it,
-  verified empirically).
+- **Models**: `glm-5.3` (flagship reasoning, text-only, always
+  thinks — accepts `reasoning_effort` **`low`/`high`/`max`**; the
+  anthropic-endpoint docs map low = lightweight, high = enhanced,
+  max = deep, default max) and `deepseek-v4.1-flash-1017` (fast,
+  vision-capable; effort **ignored by MaaS on the OpenAI endpoint** —
+  verified empirically — but officially supported on the anthropic
+  endpoint: none/low/high, default high).
 - **No first-party cloud features anywhere**: server-side web search,
   remote/provider compaction, and hosted tool backends are OpenAI /
   Anthropic first-party services — unavailable through the gateway.
@@ -24,8 +26,9 @@ limits are shared.
   accepted; `type: "namespace"` tools are rejected (this is why Codex
   subagents are disabled).
 - **Prompt-cache economics**: the provider prompt-cache serves ~90% of
-  input tokens at ~10% of input price on warm traffic; identical
-  prefixes across requests are cheap, cold starts pay full input price.
+  input tokens at ~19% of input price on warm traffic (cache-read
+  2.6e-07 vs input 1.4e-06 per token); identical prefixes across
+  requests are cheap, cold starts pay full input price.
 
 ## At a glance
 
@@ -41,7 +44,7 @@ limits are shared.
 | Image input, glm sessions | saved to disk + delegated to @observer | **400** (no interception without the plugin) | path-referenced (never inlined; shell analysis possible) | **400 + poisons the session** (no client-side gating — use deepseek for images) | **placeholder (no 400) + bash-tool analysis** — the best handling |
 | Prompt caching | provider cache, automatic (~90% warm reads) | provider cache, automatic | provider cache, automatic | **explicit, system-block breakpoints — works through the passthrough** (~5× cheaper warm requests) | provider cache, automatic |
 | MCP servers registered | drawio + rea | drawio + rea | none (lean — add via `04_skills_mcps.sh`) | drawio + rea (~3.2k tokens — compact) | drawio + rea (**codemode exposure — schemas not inlined, ~2.5k payload — the leanest**) |
-| Skills installed | drawio, gateway companion, reverse-engineering-anything | (same config; skill loading is opencode core) | none from this repo (lean; codex bundled skills remain, default) | drawio, gateway companion, reverse-engineering-anything | present (on-demand loading) |
+| Skills installed | drawio, gateway companion, reverse-engineering-anything | (same config; skill loading is opencode core) | none from this repo (lean; codex bundled skills remain, default) | drawio, gateway companion, reverse-engineering-anything | drawio, gateway companion, reverse-engineering-anything (on-demand loading) |
 | Compaction | summary-based (native N/A via LiteLLM) | summary-based | local (remote compaction unsupported for MaaS) | Claude Code auto-compact (`context_management` beta) | built in, default on |
 | Background / task tools | `task_status` / `task_cancel` / `task_reply` / `task_report` (slim, native mode) | opencode native background | unified exec, background terminals | background tasks (haiku alias) | codemode (built-in extension) |
 | Sandbox | permissions config | permissions config | bubblewrap (`read-only` / `workspace-write` / `danger-full-access`) + approval policies | permission prompts + bash controls | permission gates (`tool_call`/`tool_result`) |
@@ -142,7 +145,7 @@ is uninstalled).
   deepseek sessions inline images and vision works.
 - **Sandboxing**: bubblewrap (`read-only` / `workspace-write` /
   `danger-full-access`) with approval policies — the strictest sandbox
-  story of the three.
+  story of the five.
 - Local summary compaction (auto at ~90% of the context window).
 - MCP support (per-tool optional — none registered in the lean install;
   add via `04_skills_mcps.sh`).
