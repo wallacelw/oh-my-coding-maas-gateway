@@ -1,6 +1,6 @@
 # Stage 3d — Pi Agent (dossier)
 
-Status: **FOR REVIEW** — gate 3d
+Status: **CLOSED — gate approved 2026-12-18** (decisions 2026-12-17/18)
 Built: 2026-12-16 · branch `opencode-v2` @ `2c026ec` (VERSION 2.3.0)
 User order: opencode → codex → claude → **pi** (the last tool).
 
