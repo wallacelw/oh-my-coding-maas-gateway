@@ -403,7 +403,7 @@ elif [ -f "$CONFIG_FILE" ] && diff -q "$CONFIG_FILE" "$CONFIG_OUT" &>/dev/null; 
   # LiteLLM image (v1.111+) runs as non-root UID 65532 and must read the
   # mounted config; the file holds no secrets (all keys use os.environ/
   # indirection, injected via env_file).
-  if [ "$(stat -c '%a' "$CONFIG_FILE" 2>/dev/null)" != "644" ]; then
+  if [ "$(file_perms "$CONFIG_FILE")" != "644" ]; then
     chmod 644 "$CONFIG_FILE"
     log_ok "Fixed permissions: $CONFIG_FILE (644)"
   fi

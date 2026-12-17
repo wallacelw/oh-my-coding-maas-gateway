@@ -9,6 +9,7 @@
 #   retry_curl curl_args...  — retry curl with backoff (3 attempts)
 #   strip_jsonc <file>         — strip // and /* */ comments outside strings
 #   mask_key <key>             — print first8...last4 of a key
+#   file_perms <file>          — print numeric perms (Linux stat -c / BSD stat -f)
 #   backup_with_prune <file> [keep] — backup to <file>.bak.<timestamp>, prune to newest N (default 3)
 #   version_compare <a> <b>    — 0 if equal, 1 if a<b, 2 if a>b (numeric per-component)
 #   version_ge <a> <b>         — returns 0 when a >= b (strips leading 'v')
@@ -174,6 +175,11 @@ version_ge() {
   version_compare "$1" "$2" || rc=$?
   [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]
 }
+
+# Get file permissions (Linux stat -c or BSD stat -f). Prints the numeric
+# mode (e.g. 600); empty when the file is missing or stat fails.
+# Usage: file_perms <file>
+file_perms() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null; }
 
 # Backup <file> to <file>.bak.<timestamp>, keeping only the newest N (default 3).
 # Prints the backup path. No-op (returns 0) if the file doesn't exist.

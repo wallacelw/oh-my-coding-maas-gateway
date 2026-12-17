@@ -52,8 +52,6 @@ domain and is independently runnable.
 | 03d | `03d_pi.sh` | Pi agent |
 | 04 | `04_skills_mcps.sh` | Skills & MCP bundles |
 | 05 | `05_validate.sh` | Validation |
-| 06 | `06_backup.sh` | PostgreSQL backup & restore |
-| 07 | `07_dashboard_shots.sh` | Grafana visual verification |
 
 Full per-script reference — purpose, optionality, and behavior — lives in
 [REFERENCE.md § Scripts](./REFERENCE.md#scripts).
@@ -65,25 +63,22 @@ Full per-script reference — purpose, optionality, and behavior — lives in
 `04 skills & MCP bundles` (companion skill + optional REA/drawio bundles into
 installed agents) → `05 validate` (last, checks everything including bundles).
 
-`06_backup.sh` and `07_dashboard_shots.sh` are maintenance scripts (like
-`update.sh`) — run manually whenever a database backup/restore or a
-dashboard screenshot capture is needed; never part of the install
-sequence.
+Maintenance scripts (`update.sh`, `uninstall.sh`, `install-skill.sh`) run
+manually; they are never part of the install sequence.
 
 ### Helpers (`scripts/helpers/`)
 
-Shared libraries sourced by the pipeline steps. Not run directly — except `grafana_shots.py`, which `07_dashboard_shots.sh` executes.
+Shared libraries sourced by the pipeline steps. Not run directly.
 
 | File | Used by | Provides |
 |------|---------|----------|
 | `prereqs.sh` | bootstrap, 01–05 | `prereq_ensure_apt`, `prereq_ensure_bun`, `prereq_ensure_npm`, `prereq_ensure_docker`, `prereq_ensure_node_mcp` (soft-fail Node ≥22.23.4 via NodeSource for MCP bundles — pi-managed Node trees are excluded so bundles never install into pi's versioned dirs), `npm_install_global` (writable-prefix-or-sudo npm install, shared by 03b/03c/03d/04). Each install runs under a spinner (`  Installing curl... done`). |
-| `keys.sh` | bootstrap, 01–03d | `resolve_master_key` (env → `.env` → prompt), `mint_or_reuse_key` (alias lookup + mint), `validate_maas_key` (0=valid / 1=rejected / 2=endpoint unreachable; used by bootstrap's key prompt and 01_env). |
-| `common.sh` | all scripts | `is_interactive`, `source_env`, `retry_curl`, `strip_jsonc`, `mask_key`, `backup_with_prune`, logging (`log_step`, `log_desc`, `log_done`, `log_ok`, `log_info`, `log_warn`, `log_error`, `log_dim`), prompts (`prompt_yesno`, `prompt_input`, `prompt_password`), `run_filtered` (subprocess output filtering), `run_with_spinner` (long operations). |
+| `keys.sh` | bootstrap, 01–03d | `resolve_master_key` (env → `.env` → prompt), `mint_or_reuse_key` (alias lookup + mint), `update_env_var` (replace-or-append a var in `.env` — used by 03a–03d to record the virtual keys, the credential record), `validate_maas_key` (0=valid / 1=rejected / 2=endpoint unreachable; used by bootstrap's key prompt and 01_env). |
+| `common.sh` | all scripts | `is_interactive`, `source_env`, `retry_curl`, `strip_jsonc`, `mask_key`, `file_perms`, `backup_with_prune`, logging (`log_step`, `log_desc`, `log_done`, `log_ok`, `log_info`, `log_warn`, `log_error`, `log_dim`), prompts (`prompt_yesno`, `prompt_input`, `prompt_password`), `run_filtered` (subprocess output filtering), `run_with_spinner` (long operations). |
 | `models.sh` | 02, 03d, 05, bootstrap | `MODELS` array + `MODEL_COUNT` + `OFF_PEAK_PRICING` array + `REASONING_MODELS` array + `VISION_MODELS` array — model catalog and time-based differential pricing sourced by bootstrap.sh, 02_litellm.sh, 03d_pi.sh, and 05_validate.sh. To add/remove a model: edit `models.sh` (the LiteLLM `config.yaml` is emitted inline from this catalog) plus `opencode.json.template` and `model_catalog.json`. Add to `REASONING_MODELS` if the model surfaces reasoning (`reasoning_effort` pass-through or thinking mode); add to `OFF_PEAK_PRICING` if it has off-peak pricing; add to `VISION_MODELS` if it accepts image input (set `modalities` to include `image` in `input` on its `opencode.json.template` entries). Update `configs/opencode/oh-my-opencode-slim.json.template` only if agents should use the new model. |
 | `skills.sh` | 04, 05, uninstall | Companion skill install/uninstall helpers for each agent tool (opencode, codex, pi, claude) + directory-based bundle install with per-file drift detection. |
 | `mcp.sh` | 04, 05, uninstall | Merge-safe MCP server registration per tool (opencode `.mcp.servers`, codex `[mcp_servers.*]` sentinel blocks, claude/pi `.mcpServers`); register/unregister/verify; backup-before-write, compare-before-write. |
 | `versions.sh` | bootstrap, 02, 03a, 03d, 04, 05, update | The versions manifest — every pin with no native home: `SLIM_VERSION` (the slim plugin pin), `OPENCODE_MIN_VERSION` (the opencode floor), bundle pins (`REA_AGENTS_VERSION`, `DRAWIO_MCP_VERSION`, `NODE_MCP_MIN_VERSION`). Docker image tags stay compose-native in `docker-compose.yml` (`compose_image_tag` parses them). `show_installed_versions` — component version table for the install summary; shared `slim_version()` / `compose_image_tag()` getters. |
-| `grafana_shots.py` | 07 | Headless Playwright dashboard screenshot capture. |
 
 ---
 
@@ -119,12 +114,17 @@ without any key fail fast with an actionable error.
 
 ### `01_env.sh`
 
-Owns `.env`. For each secret (`LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY`,
-`DB_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, `PROMETHEUS_RETENTION`), prompts to
+Owns `.env` — the stack's single credential record (every login and
+secret for every component, one organized file). For each secret
+(`LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY`, `DB_PASSWORD`,
+`GRAFANA_ADMIN_PASSWORD`, `PROMETHEUS_RETENTION`), prompts to
 use an auto-generated value or enter a custom one (non-interactive —
 including every bootstrap-dispatched run — defaults to auto-generated; the
 custom-value prompts appear only in standalone interactive runs). On re-run,
-preserves existing secrets (idempotent). Collects the Huawei MaaS API key
+preserves existing secrets (idempotent). The coding-tool virtual keys
+(`OPENCODE/CODEX/CLAUDE_CODE/PI_VIRTUAL_KEY`) are minted by the 03x
+scripts and recorded here; 01 preserves them and never generates them.
+Collects the Huawei MaaS API key
 from the `HUAWEI_MAAS_API_KEY` environment variable, an existing `.env`
 value, or an interactive prompt (bootstrap collects it earlier — see the
 `bootstrap.sh` section). Single MaaS key: the upstream rate-limit pool is
@@ -218,11 +218,22 @@ pointing to the proxy via OpenAI Chat Completions API). Supports
 ### `04_skills_mcps.sh`
 
 Installs the **companion skill** plus two optional **agent tool bundles**
-into each detected coding agent (opencode, codex, claude, pi). Standalone
-interactive runs show a numbered menu (all bundles default-on, comma combos
+into each detected coding agent (opencode, codex, claude, pi) — the
+opt-in installer: under the lean-all default no tool carries external
+bundles until this script installs them. Standalone
+interactive runs show a numbered menu (all bundles pre-selected,
+comma combos
 allowed, scope summary + confirm); `--yes`/non-interactive runs — including
 every bootstrap-dispatched run — install with defaults (opt out via
 bootstrap's `--no-skill` / `--no-bundles`).
+
+**`--remove`** is the other half of the bundle lifecycle: per-tool,
+per-bundle removal (`--remove --rea --tool=codex`). The interactive
+remove menu defaults to `[none]` — removal is opt-in per bundle;
+non-interactive runs need explicit `--skill`/`--rea`/`--drawio`.
+`--purge` additionally removes the shared npm globals (only when no
+tool still registers the bundle). `uninstall.sh --bundles` remains the
+whole-stack teardown.
 
 - **Companion skill** — this repo's SKILL.md (gateway operations guidance).
   Failure is a hard error (status quo).
@@ -276,31 +287,18 @@ Supports `--dry-run`,
 (scoped), `--skip-opencode`/`--skip-codex`/`--skip-claude-code`/`--skip-pi`
 (additive), and `--skip-bundles`.
 
-### `06_backup.sh`
+### `06_backup.sh` (removed)
 
-Maintenance script (like `update.sh`) — not part of the install pipeline.
-Dumps the LiteLLM PostgreSQL database (spend history, virtual keys,
-budgets) to `backups/litellm_YYYYmmdd_HHMMSS.sql`, chmod 600, pruned to
-the newest 10 (`--keep N`). `docker compose down -v` destroys the
-database volume — run this first.
+Removed for leanness (2026-12-18): the database is reproducible state —
+virtual keys re-mint in seconds via a 03x re-run, spend history is
+already bounded to 30 days by LiteLLM's retention job, and the admin
+account re-creates via `/user/update`. To preserve data before a
+`docker compose down -v` reset, dump manually:
 
-Flags: `--dry-run`, `--restore FILE` (stops LiteLLM, restores, restarts;
-prompts unless `--yes`), `--keep N`.
-
-`backups/` is gitignored (dumps contain spend history and key hashes) and
-is removed by `uninstall.sh --repo` / `--all`.
-
-### `07_dashboard_shots.sh`
-
-Maintenance script (like `update.sh`) — not part of the install pipeline.
-Captures the rendered Grafana dashboard as PNG screenshots for visual
-verification: `full.png` (entire dashboard) plus `band-NN.png` (1100px
-vertical bands sized for vision-model review) in the output directory.
-
-Flags: `--out=DIR` (default `/tmp/dashboard-shots`), `--dry-run`.
-
-Requires python3 + playwright + chromium (one-time setup:
-`pip3 install --user --break-system-packages playwright && python3 -m playwright install chromium`).
+```bash
+docker compose exec -T db pg_dump --clean --if-exists -U llmproxy litellm > dump.sql
+# restore (into a wiped volume): docker compose exec -T db psql -U llmproxy litellm < dump.sql
+```
 
 ---
 
@@ -346,6 +344,9 @@ section above).
 | `--refresh-only` | Refresh only already-registered bundles/skills; never add new ones. |
 | `--strict` | Bundle failures exit 1 instead of 3 (default: bundle issues exit 3 — a warning, not a hard failure; see exit codes above). |
 | `--skip-<tool>` | Exclude a tool (`--skip-opencode`, `--skip-codex`, `--skip-claude-code`, `--skip-pi`). |
+| `--remove` | Removal mode: per-tool, per-bundle removal (the other half of the bundle lifecycle). Needs a selection — `--skill`, `--rea`, `--drawio` — or the interactive remove menu (default `[none]`). |
+| `--tool=LIST` | In `--remove` mode: narrow the removal to the listed tools (`--tool=opencode,codex`); default: all detected agents. |
+| `--purge` | In `--remove` mode: also remove the npm globals (`rea-agents`, `@drawio/mcp`) — only when no tool still registers the bundle. |
 
 ### `05_validate.sh`
 

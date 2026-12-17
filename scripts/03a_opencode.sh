@@ -43,16 +43,125 @@ source_env "$PROJECT_DIR"
 # ── Parse args ──
 VIRTUAL_KEY=""
 DRY_RUN=false
+SELFTEST=false
 for arg in "$@"; do
   case "$arg" in
     --virtual-key=*) VIRTUAL_KEY="${arg#--virtual-key=}" ;;
     --dry-run)       DRY_RUN=true ;;
+    --selftest)      SELFTEST=true ;;
     *) log_error "Unknown flag: $arg"; exit 1 ;;
   esac
 done
 
+# ── v1→v2 MCP migration (extracted for testability — see --selftest) ──
+# Migrates a legacy v1 opencode config's .mcp entries into the v2
+# .mcp.servers shape: enabled→disabled mapping, legacy entries merged
+# under existing v2 servers (v2 wins on name collisions). Prints compact
+# JSON; "{}" on invalid/empty input.
+# Usage: migrate_legacy_mcp_servers <existing-config-json>
+migrate_legacy_mcp_servers() {
+  jq -c '
+    (if ((.mcp // {}) | type) == "object" then (.mcp // {}) else {} end) as $m
+    | (if (($m.servers // null) | type) == "object" then $m.servers else {} end) as $v2
+    | ($m | del(.servers)
+        | with_entries(.value = (
+            if (.value | type) == "object" and (.value | has("enabled"))
+              then (.value | .disabled = (.enabled | not) | del(.enabled))
+              else .value
+            end
+          ))
+      ) as $legacy
+    | ($legacy + $v2)
+  ' <<<"$1" 2>/dev/null || echo '{}'
+}
+
+# Merge external registrations (migrated servers + plugins) into a freshly
+# generated config. Prints the merged JSON; empty string on failure.
+# Usage: merge_external_registrations <new-config-json> <servers-json> [plugins-json]
+merge_external_registrations() {
+  local new="$1" servers="$2" plugins="${3:-null}"
+  # Pretty-printed (no -c) to match the no-merge path's formatting — the
+  # config file must not flip between pretty and single-line depending on
+  # whether external registrations exist.
+  printf '%s' "$new" | jq \
+    --argjson servers "$servers" \
+    --argjson plugins "$plugins" \
+    'if ($servers | type) == "object" and ($servers | length) > 0
+       then .mcp = ((.mcp // {}) + {servers: $servers})
+       else . end
+     | if $plugins != null and .plugins == null then .plugins = $plugins else . end' 2>/dev/null || echo ""
+}
+
 log_step "Step 03a — opencode + oh-my-opencode-slim"
 [ "$DRY_RUN" = true ] && log_warn "DRY RUN — no changes will be made"
+
+# ── Selftest: exercise the v1→v2 migration + merge with fixtures ──
+# No network, no writes — the repo's most intricate jq transforms get
+# coverage without a live legacy config (none exists anymore).
+if [ "$SELFTEST" = true ]; then
+  command -v jq &>/dev/null || { log_error "jq is required for the selftest"; exit 1; }
+  ST_FAILURES=0
+  _st_check() {
+    local desc="$1" input="$2" expected="$3" got
+    got=$(migrate_legacy_mcp_servers "$input")
+    if [ "$got" = "$expected" ]; then
+      log_ok "selftest: $desc"
+    else
+      log_error "selftest: $desc"
+      log_dim "  input:    $input"
+      log_dim "  expected: $expected"
+      log_dim "  got:      $got"
+      ST_FAILURES=$((ST_FAILURES + 1))
+    fi
+  }
+  _st_check "v1 enabled→disabled mapping" \
+    '{"mcp":{"rea":{"type":"local","command":["node","rea"],"enabled":true},"x":{"type":"local","command":["n","x"],"enabled":false}}}' \
+    '{"rea":{"type":"local","command":["node","rea"],"disabled":false},"x":{"type":"local","command":["n","x"],"disabled":true}}'
+  _st_check "v2 servers preserved untouched" \
+    '{"mcp":{"servers":{"rea":{"type":"local","command":["node","rea"],"disabled":false}}}}' \
+    '{"rea":{"type":"local","command":["node","rea"],"disabled":false}}'
+  _st_check "v2 wins over legacy on name collision" \
+    '{"mcp":{"rea":{"type":"local","command":["old","rea"],"enabled":true},"servers":{"rea":{"type":"local","command":["new","rea"],"disabled":false}}}}' \
+    '{"rea":{"type":"local","command":["new","rea"],"disabled":false}}'
+  _st_check "no .mcp key → empty object" \
+    '{"provider":{"LiteLLM":{}}}' \
+    '{}'
+  _st_check "invalid JSON → empty object (the fallback)" \
+    'not-json-at-all' \
+    '{}'
+  # The merge step: servers land under .mcp.servers; plugins only when absent.
+  # Both sides normalize through `jq -c .` — the merge itself stays
+  # pretty-printed (matching the no-merge path), the fixtures stay compact.
+  _st_merge() {
+    local desc="$1" new="$2" servers="$3" plugins="$4" expected="$5" got
+    got=$(merge_external_registrations "$new" "$servers" "$plugins" | jq -c . 2>/dev/null)
+    if [ "$got" = "$expected" ]; then
+      log_ok "selftest: $desc"
+    else
+      log_error "selftest: $desc"
+      log_dim "  expected: $expected"
+      log_dim "  got:      $got"
+      ST_FAILURES=$((ST_FAILURES + 1))
+    fi
+  }
+  _st_merge "merge: servers land under .mcp.servers" \
+    '{"provider":{}}' \
+    '{"rea":{"type":"local","command":["n","r"],"disabled":false}}' \
+    'null' \
+    '{"provider":{},"mcp":{"servers":{"rea":{"type":"local","command":["n","r"],"disabled":false}}}}'
+  _st_merge "merge: plugins only when .plugins is absent" \
+    '{"plugins":["kept"]}' \
+    '{}' \
+    '["oh-my-opencode-slim@3.0.9"]' \
+    '{"plugins":["kept"]}'
+  if [ "$ST_FAILURES" -eq 0 ]; then
+    log_done "selftest passed (7 fixtures)"
+    exit 0
+  else
+    log_error "selftest failed ($ST_FAILURES fixture(s))"
+    exit 1
+  fi
+fi
 
 # ── 1. Check prerequisites ──
 log_info "Checking prerequisites..."
@@ -161,7 +270,26 @@ fi
 # ── 3. Acquire virtual key (idempotent) ──
 log_info "Configuring LiteLLM virtual key..."
 
-# Try to reuse existing key from current opencode config (fast, local)
+# Candidate 1: the .env credential record (OPENCODE_VIRTUAL_KEY) — .env
+# first, the tool config as fallback, mint last (the credential record).
+if [ -z "$VIRTUAL_KEY" ] && [ -n "${OPENCODE_VIRTUAL_KEY:-}" ] && [[ "${OPENCODE_VIRTUAL_KEY}" == sk-* ]]; then
+  if [ "$DRY_RUN" = true ]; then
+    VIRTUAL_KEY="$OPENCODE_VIRTUAL_KEY"
+    log_ok "Using virtual key from .env: $(mask_key "$VIRTUAL_KEY")"
+  elif retry_curl -sf -m $CURL_TIMEOUT "http://127.0.0.1:4000/v1/chat/completions" \
+       --config - \
+       -H "Content-Type: application/json" \
+       -d '{"model":"deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
+header = "Authorization: Bearer $OPENCODE_VIRTUAL_KEY"
+CURLCFG
+    log_ok "Virtual key from .env is valid. Reusing: $(mask_key "$OPENCODE_VIRTUAL_KEY")"
+    VIRTUAL_KEY="$OPENCODE_VIRTUAL_KEY"
+  else
+    log_warn "Virtual key in .env is invalid or expired. Trying the tool config / minting new."
+  fi
+fi
+
+# Candidate 2: the key in the current opencode config (fast, local)
 if [ -z "$VIRTUAL_KEY" ] && [ -f "$OPENCODE_CONFIG" ]; then
   EXISTING_KEY=$(strip_jsonc "$OPENCODE_CONFIG" | jq -r '.provider.LiteLLM.options.apiKey // empty' 2>/dev/null || true)
   if [ -n "$EXISTING_KEY" ] && [[ "$EXISTING_KEY" == sk-* ]]; then
@@ -193,6 +321,16 @@ if [ -z "$VIRTUAL_KEY" ]; then
       exit 1
     fi
     log_ok "Virtual key: $(mask_key "$VIRTUAL_KEY")"
+  fi
+fi
+
+# Record the key in .env — the single credential record. No-op when the
+# record already holds this key; never in dry-run (placeholder key).
+if [ "$DRY_RUN" != true ] && [ "${OPENCODE_VIRTUAL_KEY:-}" != "$VIRTUAL_KEY" ]; then
+  if update_env_var "$PROJECT_DIR" OPENCODE_VIRTUAL_KEY "$VIRTUAL_KEY"; then
+    log_ok "Virtual key recorded in .env (OPENCODE_VIRTUAL_KEY)"
+  else
+    log_warn "Could not record the virtual key in .env"
   fi
 fi
 
@@ -246,30 +384,12 @@ if [ -f "$OPENCODE_CONFIG" ]; then
   EXISTING_CLEAN=$(strip_jsonc "$OPENCODE_CONFIG" 2>/dev/null || echo '{}')
 
   # Existing v2 servers + any legacy v1 entries (migrated to the v2 shape).
-  EXISTING_SERVERS=$(printf '%s' "$EXISTING_CLEAN" | jq -c '
-    (if ((.mcp // {}) | type) == "object" then (.mcp // {}) else {} end) as $m
-    | (if (($m.servers // null) | type) == "object" then $m.servers else {} end) as $v2
-    | ($m | del(.servers)
-        | with_entries(.value = (
-            if (.value | type) == "object" and (.value | has("enabled"))
-              then (.value | .disabled = (.enabled | not) | del(.enabled))
-              else .value
-            end
-          ))
-      ) as $legacy
-    | ($legacy + $v2)
-  ' 2>/dev/null || echo '{}')
+  EXISTING_SERVERS=$(migrate_legacy_mcp_servers "$EXISTING_CLEAN")
 
   EXISTING_PLUGINS=$(printf '%s' "$EXISTING_CLEAN" | jq -c 'if (.plugins != null and (.plugins | length) > 0) then .plugins else empty end' 2>/dev/null || true)
 
   if [ "$EXISTING_SERVERS" != "{}" ] || [ -n "$EXISTING_PLUGINS" ]; then
-    MERGED_CONFIG=$(printf '%s' "$NEW_CONFIG" | jq \
-      --argjson servers "$EXISTING_SERVERS" \
-      --argjson plugins "${EXISTING_PLUGINS:-null}" \
-      'if ($servers | type) == "object" and ($servers | length) > 0
-         then .mcp = ((.mcp // {}) + {servers: $servers})
-         else . end
-       | if $plugins != null and .plugins == null then .plugins = $plugins else . end')
+    MERGED_CONFIG=$(merge_external_registrations "$NEW_CONFIG" "$EXISTING_SERVERS" "${EXISTING_PLUGINS:-null}")
     if [ -n "$MERGED_CONFIG" ] && echo "$MERGED_CONFIG" | jq -e . >/dev/null 2>&1; then
       NEW_CONFIG="$MERGED_CONFIG"
     fi
@@ -281,7 +401,7 @@ if [ -f "$OPENCODE_CONFIG" ]; then
     log_dim "Config unchanged — skipping write"
     # Fix permissions even when content unchanged (external installers
     # may rewrite this file with looser permissions)
-    if [ "$(stat -c '%a' "$OPENCODE_CONFIG" 2>/dev/null)" != "600" ]; then
+    if [ "$(file_perms "$OPENCODE_CONFIG")" != "600" ]; then
       chmod 600 "$OPENCODE_CONFIG"
       log_ok "Fixed permissions: $OPENCODE_CONFIG (600)"
     fi
@@ -335,7 +455,7 @@ if [ -f "$SLIM_CONFIG" ]; then
     log_dim "Config unchanged — skipping write"
     # Fix permissions even when content unchanged (external installers
     # may rewrite this file with looser permissions)
-    if [ "$(stat -c '%a' "$SLIM_CONFIG" 2>/dev/null)" != "600" ]; then
+    if [ "$(file_perms "$SLIM_CONFIG")" != "600" ]; then
       chmod 600 "$SLIM_CONFIG"
       log_ok "Fixed permissions: $SLIM_CONFIG (600)"
     fi

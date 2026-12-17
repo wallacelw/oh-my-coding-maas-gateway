@@ -122,10 +122,16 @@ reference and examples.
 
 ## Backup
 
-`./scripts/06_backup.sh` dumps the LiteLLM database (spend history, keys,
-budgets); `--restore FILE` rebuilds it. Back up before `docker compose down -v`
-— the volume is destroyed otherwise. See [INSTALLATION.md § 06_backup](./INSTALLATION.md#06_backupsh)
-for the full procedure.
+The database is reproducible state (virtual keys re-mint via a 03x
+re-run; spend history is 30-day-bounded; the admin account re-creates
+via `/user/update`), so no backup script ships. To preserve data before
+a `docker compose down -v` reset, dump manually:
+
+```bash
+docker compose exec -T db pg_dump --clean --if-exists -U llmproxy litellm > dump.sql
+```
+
+See [REFERENCE.md § Database dump & restore](./REFERENCE.md#database-dump--restore-manual).
 
 ---
 

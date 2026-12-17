@@ -7,23 +7,30 @@ umask 077  # written configs/skills may hold secrets — deny group/world access
 # Domain:        Coding-agent skills + MCP servers
 # Order:         04 (after the agent configs in 03a-03d, before 05_validate)
 # Optional:      companions + bundles are individually skippable
-# Description:   Installs the gateway operations companion skill and the two
-#                optional-but-default-on agent tool bundles into each installed
-#                coding agent (opencode, codex, claude, pi):
-#                  1) Companion skill (gateway operations)      — default on
-#                  2) REA bundle   (rea-agents MCP + skill)     — default on
-#                  3) drawio bundle (@drawio/mcp MCP + skill)   — default on
+# Description:   Installs the additional agent bundles on demand — the
+#                gateway operations companion skill and the two optional
+#                tool bundles — into each installed coding agent
+#                (opencode, codex, claude, pi):
+#                  1) Companion skill (gateway operations)      — opt-in
+#                  2) REA bundle   (rea-agents MCP + skill)     — opt-in
+#                  3) drawio bundle (@drawio/mcp MCP + skill)   — opt-in
+#                Lean-all default (2026-12-16): no tool carries external
+#                bundles until this script installs them. A component's
+#                own bundled defaults (slim's skills, codex's skills)
+#                are unaffected.
 #                Strictly local: the only data destination is the model via the
 #                LiteLLM proxy. Bundles need Node >= NODE_MCP_MIN_VERSION.
 # Inputs:        --yes, --dry-run, --no-skill, --no-rea, --no-drawio,
 #                --refresh-only, --strict,
-#                --skip-opencode/--skip-codex/--skip-claude-code/--skip-pi
+#                --skip-opencode/--skip-codex/--skip-claude-code/--skip-pi,
+#                --remove [--skill] [--rea] [--drawio] [--tool=LIST] [--purge]
 # Outputs:       ~/.config/opencode/skills/<name>, ~/.codex/skills/<name>,
 #                ~/.pi/agent/skills/<name>, ~/.claude/skills/<name>;
 #                MCP registrations in each agent's config.
 # Standalone:    yes — ./scripts/04_skills_mcps.sh
 # Exit codes:    0 = clean; 1 = companion skill failed (or --strict bundle
-#                failures); 3 = bundle issues without --strict.
+#                failures, or a --remove failure); 3 = bundle issues
+#                without --strict.
 # ──────────────────────────────────────────────────────────────────────────────
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -43,6 +50,13 @@ NO_REA=false
 NO_DRAWIO=false
 REFRESH_ONLY=false
 STRICT=false
+REMOVE_MODE=false
+RM_SKILL=false
+RM_REA=false
+RM_DRAWIO=false
+RM_PURGE=false
+RM_TOOL_FILTER=""
+RM_TOOL_PASSED=false
 SKIP_OPENCODE=false
 SKIP_CODEX=false
 SKIP_CLAUDE_CODE=false
@@ -57,6 +71,12 @@ for arg in "$@"; do
     --no-drawio)        NO_DRAWIO=true ;;
     --refresh-only)     REFRESH_ONLY=true ;;
     --strict)           STRICT=true ;;
+    --remove)           REMOVE_MODE=true ;;
+    --skill)            RM_SKILL=true ;;
+    --rea)              RM_REA=true ;;
+    --drawio)           RM_DRAWIO=true ;;
+    --purge)            RM_PURGE=true ;;
+    --tool=*)           RM_TOOL_FILTER="${arg#--tool=}"; RM_TOOL_PASSED=true ;;
     --skip-opencode)    SKIP_OPENCODE=true ;;
     --skip-codex)       SKIP_CODEX=true ;;
     --skip-claude-code) SKIP_CLAUDE_CODE=true ;;
@@ -66,6 +86,24 @@ for arg in "$@"; do
 done
 # Honor bootstrap's non-interactive AUTO_YES export.
 [ "${AUTO_YES:-false}" = true ] && ASSUME_YES=true
+# --remove is its own mode: it cannot combine with the install-side modes.
+if [ "$REMOVE_MODE" = true ] && [ "$REFRESH_ONLY" = true ]; then
+  log_error "--remove and --refresh-only are mutually exclusive"
+  exit 1
+fi
+# Remove-mode flags are meaningless without --remove — fail loudly instead
+# of silently ignoring them.
+if [ "$REMOVE_MODE" = false ] && \
+   { [ "$RM_SKILL" = true ] || [ "$RM_REA" = true ] || [ "$RM_DRAWIO" = true ] || [ "$RM_PURGE" = true ] || [ "$RM_TOOL_PASSED" = true ]; }; then
+  log_error "--skill/--rea/--drawio/--purge/--tool= are --remove-mode flags — pass --remove"
+  exit 1
+fi
+# An explicit-but-empty --tool= is a user error: for a destructive op it must
+# not silently mean "all detected tools".
+if [ "$REMOVE_MODE" = true ] && [ "$RM_TOOL_PASSED" = true ] && [ -z "$RM_TOOL_FILTER" ]; then
+  log_error "--tool= requires a comma-separated tool list (e.g. --tool=opencode,pi)"
+  exit 1
+fi
 
 # ── PATH refresh (mirror bootstrap essentials for standalone runs) ──
 refresh_path() {
@@ -106,6 +144,208 @@ if [ -z "$TOOLS" ]; then
   exit 0
 fi
 log_info "Detected coding agents: $(echo "$TOOLS" | tr ' ' ',' | sed 's/,$//')"
+
+# ════════════════════════════════════════════════════════════════
+# Remove mode (--remove): per-tool, per-bundle removal — the other
+# half of the bundle lifecycle (install / refresh / remove). The
+# helpers (skill_uninstall_*, mcp_unregister_*, bundle_uninstall_one)
+# do the work; this mode is the plumbing. uninstall.sh --bundles stays
+# the whole-stack teardown (it also removes the npm globals
+# unconditionally); --purge here is the opt-in for the globals.
+# ════════════════════════════════════════════════════════════════
+if [ "$REMOVE_MODE" = true ]; then
+  # Tool filter: --tool= (comma-separated) narrows the detected set.
+  REMOVE_TOOLS=""
+  if [ -n "$RM_TOOL_FILTER" ]; then
+    IFS=',' read -ra _rm_tools <<< "$RM_TOOL_FILTER"
+    for _t in "${_rm_tools[@]}"; do
+      case " $TOOLS " in
+        *" $_t "*) REMOVE_TOOLS+="$_t " ;;
+        *)
+          log_error "--tool=$_t is not a detected coding agent (detected: $(echo "$TOOLS" | tr ' ' ',' | sed 's/,$//'))"
+          exit 1
+          ;;
+      esac
+    done
+  else
+    REMOVE_TOOLS="$TOOLS"
+  fi
+
+  # Interactive remove menu (mirrors the install menu; [none] default —
+  # a destructive op must be opt-in per bundle).
+  interactive_remove_menu() {
+    local choice opt
+    echo ""
+    echo -e "  ${C_BOLD}1)${C_RESET} Companion skill"
+    echo -e "  ${C_BOLD}2)${C_RESET} REA bundle — MCP registration + skill"
+    echo -e "  ${C_BOLD}3)${C_RESET} drawio bundle — MCP registration + skill"
+    echo -e "  ${C_DIM}Or combine: 1,3${C_RESET}"
+    echo -e "  ${C_DIM}Tools: $(echo "$REMOVE_TOOLS" | tr ' ' ',' | sed 's/,$//')${C_RESET}"
+    echo -ne "  ${C_BOLD}Remove which?${C_RESET} ${C_DIM}[none]${C_RESET}: "
+    read -r choice < /dev/tty || choice=""
+    choice="${choice//[[:space:]]/}"
+    [ -z "$choice" ] && return 0   # Enter at [none] = remove nothing
+    IFS=',' read -ra _rmopts <<< "$choice"
+    for opt in "${_rmopts[@]}"; do
+      case "$opt" in
+        1) RM_SKILL=true ;;
+        2) RM_REA=true ;;
+        3) RM_DRAWIO=true ;;
+        *) log_warn "Ignoring invalid choice: $opt" ;;
+      esac
+    done
+    return 0
+  }
+
+  # Selection: flags win; interactive menu when none given; non-interactive
+  # without flags is an error (removal must be explicit).
+  if [ "$RM_SKILL" = false ] && [ "$RM_REA" = false ] && [ "$RM_DRAWIO" = false ]; then
+    if is_interactive && [ "$ASSUME_YES" = false ]; then
+      interactive_remove_menu
+    else
+      log_error "--remove needs a selection: --skill, --rea, --drawio (or run interactively for the menu)"
+      exit 1
+    fi
+  fi
+
+  echo ""
+  log_info "Remove scope:"
+  log_dim "  Tools: $(echo "$REMOVE_TOOLS" | tr ' ' ',' | sed 's/,$//')"
+  [ "$RM_SKILL" = true ]  && log_dim "  Companion skill"
+  [ "$RM_REA" = true ]    && log_dim "  REA bundle (MCP registration + skill)"
+  [ "$RM_DRAWIO" = true ] && log_dim "  drawio bundle (MCP registration + skill)"
+  [ "$RM_PURGE" = true ]  && log_dim "  npm globals (--purge: rea-agents, @drawio/mcp)"
+  echo ""
+
+  REMOVE_FAILED=0
+  for tool in $REMOVE_TOOLS; do
+    if [ "$RM_SKILL" = true ]; then
+      if "skill_exists_$tool" 2>/dev/null; then
+        if [ "$DRY_RUN" = true ]; then
+          log_dim "  [$tool] would remove companion skill: $(skill_dest_path "$tool")"
+        elif "skill_uninstall_$tool" 2>/dev/null; then
+          log_ok "$tool: companion skill removed"
+        else
+          log_error "$tool: companion skill removal failed"
+          REMOVE_FAILED=$((REMOVE_FAILED + 1))
+        fi
+      else
+        log_dim "$tool: companion skill not installed"
+      fi
+    fi
+    if [ "$RM_REA" = true ]; then
+      if "mcp_verify_$tool" rea 2>/dev/null; then
+        if [ "$DRY_RUN" = true ]; then
+          log_dim "  [$tool] would remove REA MCP registration"
+        elif "mcp_unregister_$tool" rea 2>/dev/null; then
+          log_ok "$tool: REA MCP registration removed"
+        else
+          log_error "$tool: REA MCP unregister failed"
+          REMOVE_FAILED=$((REMOVE_FAILED + 1))
+        fi
+      else
+        log_dim "$tool: REA MCP not registered"
+      fi
+      if bundle_exists_one "$tool" reverse-engineer-anything 2>/dev/null; then
+        if [ "$DRY_RUN" = true ]; then
+          log_dim "  [$tool] would remove REA skill dir: $(bundle_dest_dir "$tool" reverse-engineer-anything)"
+        elif bundle_uninstall_one "$tool" reverse-engineer-anything 2>/dev/null; then
+          log_ok "$tool: REA skill dir removed"
+        else
+          log_error "$tool: REA skill dir removal failed"
+          REMOVE_FAILED=$((REMOVE_FAILED + 1))
+        fi
+      fi
+    fi
+    if [ "$RM_DRAWIO" = true ]; then
+      if "mcp_verify_$tool" drawio 2>/dev/null; then
+        if [ "$DRY_RUN" = true ]; then
+          log_dim "  [$tool] would remove drawio MCP registration"
+        elif "mcp_unregister_$tool" drawio 2>/dev/null; then
+          log_ok "$tool: drawio MCP registration removed"
+        else
+          log_error "$tool: drawio MCP unregister failed"
+          REMOVE_FAILED=$((REMOVE_FAILED + 1))
+        fi
+      else
+        log_dim "$tool: drawio MCP not registered"
+      fi
+      if bundle_exists_one "$tool" drawio 2>/dev/null; then
+        if [ "$DRY_RUN" = true ]; then
+          log_dim "  [$tool] would remove drawio skill dir: $(bundle_dest_dir "$tool" drawio)"
+        elif bundle_uninstall_one "$tool" drawio 2>/dev/null; then
+          log_ok "$tool: drawio skill dir removed"
+        else
+          log_error "$tool: drawio skill dir removal failed"
+          REMOVE_FAILED=$((REMOVE_FAILED + 1))
+        fi
+      fi
+    fi
+  done
+
+  # Hypothetical post-removal registration check: in dry-run the per-tool
+  # unregisters above did NOT run, so exclude the tools slated for removal —
+  # otherwise the preview would claim the shared dir/globals are kept when
+  # the real run removes them.
+  _rm_still_registers() {
+    local bundle="$1" _t
+    for _t in opencode codex pi claude; do
+      if [ "$DRY_RUN" = true ]; then
+        case " $REMOVE_TOOLS " in *" $_t "*) continue ;; esac
+      fi
+      "mcp_verify_$_t" "$bundle" 2>/dev/null && return 0
+    done
+    return 1
+  }
+
+  # Shared REA skill dir (~/.agents/skills — read by opencode/codex/pi;
+  # claude gets a per-client dir, removed above): remove only when NO tool
+  # still registers REA.
+  if [ "$RM_REA" = true ] && [ -d "$HOME/.agents/skills/reverse-engineer-anything" ]; then
+    if _rm_still_registers rea; then
+      log_dim "shared REA skill dir kept (other tools still register REA)"
+    elif [ "$DRY_RUN" = true ]; then
+      log_dim "  would remove shared REA skill dir (~/.agents/skills/reverse-engineer-anything)"
+    else
+      rm -rf "$HOME/.agents/skills/reverse-engineer-anything"
+      log_ok "shared REA skill dir removed (no tool still registers REA)"
+    fi
+  fi
+
+  # --purge: the npm globals + rea's own state — scoped to the bundles
+  # being removed in THIS run, and only when no tool still uses them
+  # (the binaries are shared across tools).
+  if [ "$RM_PURGE" = true ]; then
+    if [ "$RM_REA" = true ]; then
+      if _rm_still_registers rea; then
+        log_warn "--purge: rea-agents kept (a tool still registers REA)"
+      elif [ "$DRY_RUN" = true ]; then
+        log_dim "  would run: rea uninstall + npm uninstall -g rea-agents"
+      else
+        command -v rea &>/dev/null && { timeout 120 rea uninstall 2>/dev/null || true; }
+        command -v npm &>/dev/null && npm uninstall -g rea-agents 2>/dev/null || true
+        log_ok "rea-agents purged (npm global + rea state)"
+      fi
+    fi
+    if [ "$RM_DRAWIO" = true ]; then
+      if _rm_still_registers drawio; then
+        log_warn "--purge: @drawio/mcp kept (a tool still registers drawio)"
+      elif [ "$DRY_RUN" = true ]; then
+        log_dim "  would run: npm uninstall -g @drawio/mcp"
+      else
+        command -v npm &>/dev/null && npm uninstall -g @drawio/mcp 2>/dev/null || true
+        log_ok "@drawio/mcp purged (npm global)"
+      fi
+    fi
+  fi
+
+  if [ "$REMOVE_FAILED" -gt 0 ]; then
+    log_error "Removal completed with $REMOVE_FAILED failure(s)"
+    exit 1
+  fi
+  [ "$DRY_RUN" = true ] && log_done "Dry run complete — no changes made" || log_done "Removal complete"
+  exit 0
+fi
 
 # ── Result trackers ──
 COMP_FAILED=0

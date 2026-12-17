@@ -21,11 +21,15 @@ Pi), see **[TOOLS.md](./TOOLS.md)**.
 | `LITELLM_MASTER_KEY` | `01_env.sh` (auto or custom) | `03a-03d` via `helpers/keys.sh` | Must start with `sk-` | **High** — invalidates all virtual keys (`--force` to regenerate) |
 | `LITELLM_SALT_KEY` | `01_env.sh` (auto or custom) | LiteLLM container | Random string | **High** — invalidates all virtual keys (`--force` to regenerate) |
 | `DB_PASSWORD` | `01_env.sh` (auto or custom) | docker-compose, postgres | Random string | **High** — breaks DB auth if changed while the postgres volume exists (the volume keeps its first-init password; restore the old value or remove the volume — see Repair table. `--force` keeps it when the volume exists) |
-| `GRAFANA_ADMIN_PASSWORD` | `01_env.sh` (auto or custom) | docker-compose, `05_validate.sh`, `07_dashboard_shots.sh` | Random string | Low — changes dashboard login only |
+| `GRAFANA_ADMIN_PASSWORD` | `01_env.sh` (auto or custom) | docker-compose, `05_validate.sh` | Random string | Low — changes dashboard login only |
 | `PROMETHEUS_RETENTION` | `01_env.sh` (default `30d`) | docker-compose, 05_validate.sh | Prometheus duration (`Nd`/`Nh`/`Nw`) | None — config value |
 | `HUAWEI_MAAS_ANTHROPIC_API_BASE` | `01_env.sh` (default `https://api-ap-southeast-1.modelarts-maas.com/anthropic`) | `01_env.sh`, `02_litellm.sh` | URL | None — config value |
 | `HUAWEI_MAAS_API_BASE` | `01_env.sh` (default `https://api-ap-southeast-1.modelarts-maas.com/openai/v1`) | `01_env.sh`, `02_litellm.sh` | URL | None — config value |
 | `BIND_ADDRESS` | `01_env.sh` (default `127.0.0.1`) | docker-compose | `127.0.0.1` or `0.0.0.0` | None — config value |
+| `OPENCODE_VIRTUAL_KEY` | `03a_opencode.sh` (minted or reused) | `.env` (the credential record — 03a reads it back as its first reuse candidate), `05_validate.sh` (record + consistency) | LiteLLM virtual key (`sk-`) | Medium — re-run `03a_opencode.sh` to re-mint + re-record |
+| `CODEX_VIRTUAL_KEY` | `03b_codex.sh` (minted or reused) | `.env` (03b's first reuse candidate), `05_validate.sh` | LiteLLM virtual key (`sk-`) | Medium — re-run `03b_codex.sh` |
+| `CLAUDE_CODE_VIRTUAL_KEY` | `03c_claude_code.sh` (minted or reused) | `.env` (03c's first reuse candidate), `05_validate.sh` | LiteLLM virtual key (`sk-`) | Medium — re-run `03c_claude_code.sh` |
+| `PI_VIRTUAL_KEY` | `03d_pi.sh` (minted or reused) | `.env` (03d's first reuse candidate), `05_validate.sh` | LiteLLM virtual key (`sk-`) | Medium — re-run `03d_pi.sh` |
 | `LITELLM_UI_USERNAME` / `LITELLM_UI_PASSWORD` | User (one-time, via `/user/update`) | LiteLLM Admin UI login (DB-backed account; env-credential login disabled) | Email + strong password | Low — rotate via UI `/user/password/change` |
 | `LITELLM_DISABLE_NO_REDIS_WARNING` | `docker-compose.yml` (fixed `true`) | LiteLLM container | `true` or unset | None — suppresses no-Redis banner for single-worker setup |
 
@@ -121,10 +125,9 @@ Pi), see **[TOOLS.md](./TOOLS.md)**.
 | 03b | `03b_codex.sh` | Install Codex CLI + mint key + write config + model catalog |
 | 03c | `03c_claude_code.sh` | Install Claude Code CLI + mint key + write settings + disable VSCode ext |
 | 03d | `03d_pi.sh` | Install Pi agent + mint key + write models.json |
-| 04 | `04_skills_mcps.sh` | Install companion skill + agent tool bundles (REA, drawio) into detected coding agents (--dry-run, --no-skill, --no-rea, --no-drawio, --yes, --refresh-only, --strict, --skip-<tool>); stale copies refreshed on re-run; exit 0 clean / 1 companion-or-strict / 3 bundle issues without --strict |
+| 04 | `04_skills_mcps.sh` | Install companion skill + agent tool bundles (REA, drawio) into detected coding agents — the opt-in installer under the lean-all default (--dry-run, --no-skill, --no-rea, --no-drawio, --yes, --refresh-only, --strict, --skip-<tool>); `--remove [--skill] [--rea] [--drawio] [--tool=LIST] [--purge]` = per-tool, per-bundle removal (interactive menu defaults to [none]); stale copies refreshed on re-run; exit 0 clean / 1 companion-strict-or-remove / 3 bundle issues without --strict |
 | 05 | `05_validate.sh` | Validate all components incl. bundle registrations, section H (--litellm-only, --opencode-only, --codex-only, --claude-code-only, --pi-only for scoped checks; --skip-opencode, --skip-codex, --skip-claude-code, --skip-pi, --skip-bundles for partial runs) |
-| 06 | `06_backup.sh` | Dump LiteLLM PostgreSQL DB to `backups/` (chmod 600, pruned to newest 10) or restore a dump (--restore FILE stops LiteLLM, pipes into psql, restarts; --keep N, --dry-run, --yes). Maintenance — not run by bootstrap |
-| 07 | `07_dashboard_shots.sh` | Capture the rendered Grafana dashboard as PNG screenshots (full.png + band-NN.png) for vision-model review (--out=DIR, --dry-run). Requires python3 + playwright + chromium. Maintenance — not run by bootstrap |
+| — | *(removed 2026-12-18)* | `06_backup.sh` and `07_dashboard_shots.sh` removed for leanness — DB dumps are manual (see *Database dump & restore* below); dashboard validation is done by the user directly in Grafana |
 | — | `update.sh` | Check and update installed components (--check, --all, --dry-run). Shows the project version and a per-component current-vs-latest table. Groups into Coding Tools (opencode, slim, Codex, Claude Code, Pi, plus display-only bundle-pin drift rows for `rea-agents` and `@drawio/mcp` — never auto-updated, pins move via repo releases; opencode's version source is the npm package `@opencode/cli`, and an opencode update re-runs `03a_opencode.sh`, with opencode ordered before slim — a slim update refuses when opencode < 2.3.0 unless opencode is updated in the same run) and Infrastructure (LiteLLM, Grafana, Prometheus — active docker-method updates that bump the compose pin, pull, restart, and commit; PostgreSQL — pinned, display-only, never auto-updated). Does not touch keys or passwords; the slim and docker methods also bump pinned versions in tracked files (including the version references in these docs) and commit those changes |
 | — | `install-skill.sh` | Install any skill into all detected coding agents (--name=<name>, --source=<path-or-url>, --dry-run). Standalone utility, single SKILL.md only — not called by 04_skills_mcps.sh (which uses helpers/skills.sh directly, including directory bundles) |
 | — | `helpers/prereqs.sh` | Shared prerequisite installation helpers (prereq_ensure_apt/bun/npm/docker/node_mcp — pi-managed Node trees excluded; npm_install_global writable-prefix-or-sudo shared by 03b/03c/03d/04), sourced by bootstrap.sh and steps 01–05 |
@@ -134,7 +137,6 @@ Pi), see **[TOOLS.md](./TOOLS.md)**.
 | — | `helpers/skills.sh` | Companion skill install/uninstall helpers for each agent tool + directory-based bundle install (per-file drift detection) |
 | — | `helpers/mcp.sh` | Merge-safe MCP server registration per tool (opencode `.mcp.servers`, codex `[mcp_servers.*]` sentinel blocks, claude/pi `.mcpServers`); register/unregister/verify |
 | — | `helpers/versions.sh` | The versions manifest — every pin with no native home (`SLIM_VERSION`, `OPENCODE_MIN_VERSION`, bundle pins `REA_AGENTS_VERSION` / `DRAWIO_MCP_VERSION` / `NODE_MCP_MIN_VERSION`; compose image tags stay compose-native in `docker-compose.yml`) + the component version table for the bootstrap install summary (`show_installed_versions`) |
-| — | `helpers/grafana_shots.py` | Headless Grafana dashboard screenshot capture helper used by `07_dashboard_shots.sh` (playwright-based) |
 
 ### Models
 
@@ -580,9 +582,6 @@ Variables: `$model` (filter by model), `$provider` (filter by openai/anthropic),
 `$window` (rate window: 1m/5m/15m/1h, default 15m), plus an **ad-hoc
 filter** (filter every panel by any label interactively — e.g.
 `api_key_alias=opencode`, `status_code=429`).
-
-Visual verification: `./scripts/07_dashboard_shots.sh` captures the rendered
-dashboard as PNG bands for vision-model review.
 
 ### Exploring metrics
 
@@ -1112,36 +1111,26 @@ dominant colors with PIL).
 | Restart one service | `docker compose restart <service>` |
 | Restart all | `docker compose restart` |
 | View logs | `docker compose logs <service> --tail 50 -f` |
-| Full reset | Run `./scripts/06_backup.sh` first, then `docker compose down -v; rm -f .env` (destroys all data) |
+| Full reset | Dump first if you need the data (see below), then `docker compose down -v; rm -f .env` (destroys all data) |
 
-### Backup & Restore
+### Database dump & restore (manual)
 
-The PostgreSQL database holds spend history, virtual keys, and budgets.
-`docker compose down -v` destroys it — back up first.
-
-```bash
-./scripts/06_backup.sh                    # dump to backups/litellm_YYYYmmdd_HHMMSS.sql
-./scripts/06_backup.sh --keep 20          # keep the newest 20 dumps (default 10)
-./scripts/06_backup.sh --dry-run          # preview
-```
-
-Dumps are chmod 600 (they contain spend history and key hashes) and live
-in `backups/` (gitignored; removed by `uninstall.sh --repo`).
-
-`--restore` stops LiteLLM, pipes the dump into the existing database with
-`ON_ERROR_STOP=1`, and restarts LiteLLM. Dumps are taken with
-`pg_dump --clean --if-exists`, so each object is dropped before it is
-recreated — the dump replaces the current content without wiping the volume.
-If psql stops on an error, the database may be partially restored; the
-reliable recovery path is a clean restore — wipe the DB volume first, then
-re-run `--restore`:
+The PostgreSQL database holds spend history, virtual keys, and budgets —
+but it is reproducible state: virtual keys re-mint via a 03x re-run,
+spend history is bounded to 30 days by LiteLLM's retention job, and the
+admin account re-creates via `/user/update`. The backup script was
+removed for leanness (2026-12-18); dump manually only when you need to
+preserve data across a `docker compose down -v`:
 
 ```bash
-docker compose stop litellm && docker compose rm -f db
-docker volume rm litellm_postgres_data
-docker compose up -d db          # wait ~10s for healthy
-./scripts/06_backup.sh --restore backups/litellm_20260101_120000.sql
+docker compose exec -T db pg_dump --clean --if-exists -U llmproxy litellm > dump.sql
+# restore into a wiped volume:
+docker compose down && docker volume rm litellm_postgres_data && docker compose up -d db
+docker compose exec -T db psql -U llmproxy -v ON_ERROR_STOP=1 litellm < dump.sql
 ```
+
+Dumps contain spend history and key hashes — keep them owner-only
+(chmod 600) and never commit them.
 
 ### Key Rotation (`--force`)
 

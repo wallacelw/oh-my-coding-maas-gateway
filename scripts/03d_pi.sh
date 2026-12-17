@@ -195,7 +195,24 @@ log_info "Configuring LiteLLM virtual key..."
 # If --virtual-key= was provided, use it directly
 if [ -n "$VIRTUAL_KEY" ]; then
   log_ok "Using provided virtual key: $(mask_key "$VIRTUAL_KEY")"
-# Try to reuse existing key from current pi config (fast, local)
+# Candidate 1: the .env credential record (PI_VIRTUAL_KEY) — .env first,
+# the tool config as fallback, mint last (the credential record).
+elif [ -n "${PI_VIRTUAL_KEY:-}" ] && [[ "${PI_VIRTUAL_KEY}" == sk-* ]]; then
+  if [ "$DRY_RUN" = true ]; then
+    VIRTUAL_KEY="$PI_VIRTUAL_KEY"
+    log_ok "Using virtual key from .env: $(mask_key "$VIRTUAL_KEY")"
+  elif retry_curl -sf -m $CURL_TIMEOUT "http://127.0.0.1:4000/v1/chat/completions" \
+       --config - \
+       -H "Content-Type: application/json" \
+       -d '{"model":"deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
+header = "Authorization: Bearer $PI_VIRTUAL_KEY"
+CURLCFG
+    log_ok "Virtual key from .env is valid. Reusing: $(mask_key "$PI_VIRTUAL_KEY")"
+    VIRTUAL_KEY="$PI_VIRTUAL_KEY"
+  else
+    log_warn "Virtual key in .env is invalid or expired. Trying the tool config / minting new."
+  fi
+# Candidate 2: the key in the current pi config (fast, local)
 elif [ -f "$PI_CONFIG" ]; then
   EXISTING_KEY=$(jq -r '.providers.LiteLLM.apiKey // empty' "$PI_CONFIG" 2>/dev/null || true)
   if [ -n "$EXISTING_KEY" ] && [[ "$EXISTING_KEY" == sk-* ]]; then
@@ -227,6 +244,16 @@ if [ -z "$VIRTUAL_KEY" ]; then
       exit 1
     fi
     log_ok "Virtual key: $(mask_key "$VIRTUAL_KEY")"
+  fi
+fi
+
+# Record the key in .env — the single credential record. No-op when the
+# record already holds this key; never in dry-run (placeholder key).
+if [ "$DRY_RUN" != true ] && [ "${PI_VIRTUAL_KEY:-}" != "$VIRTUAL_KEY" ]; then
+  if update_env_var "$PROJECT_DIR" PI_VIRTUAL_KEY "$VIRTUAL_KEY"; then
+    log_ok "Virtual key recorded in .env (PI_VIRTUAL_KEY)"
+  else
+    log_warn "Could not record the virtual key in .env"
   fi
 fi
 
@@ -316,6 +343,11 @@ fi
 if [ -f "$PI_CONFIG" ]; then
   if [ "$NEW_CONFIG" = "$(cat "$PI_CONFIG")" ]; then
     log_info "Config unchanged — skipping write"
+    # Fix permissions even when content unchanged (external tools may relax it)
+    if [ "$(file_perms "$PI_CONFIG")" != "600" ]; then
+      chmod 600 "$PI_CONFIG"
+      log_ok "Fixed permissions: $PI_CONFIG (600)"
+    fi
   else
     backup_with_prune "$PI_CONFIG" >/dev/null
     echo "$NEW_CONFIG" > "$PI_CONFIG"
@@ -342,6 +374,10 @@ if [ -f "$PI_SETTINGS" ] && jq -e . "$PI_SETTINGS" >/dev/null 2>&1; then
   if [ -n "$MERGED_SETTINGS" ] && echo "$MERGED_SETTINGS" | jq -e . >/dev/null 2>&1; then
     if [ "$MERGED_SETTINGS" = "$(cat "$PI_SETTINGS")" ]; then
       log_info "settings.json unchanged — skipping write"
+      if [ "$(file_perms "$PI_SETTINGS")" != "600" ]; then
+        chmod 600 "$PI_SETTINGS"
+        log_ok "Fixed permissions: $PI_SETTINGS (600)"
+      fi
     else
       backup_with_prune "$PI_SETTINGS" >/dev/null
       echo "$MERGED_SETTINGS" > "$PI_SETTINGS"

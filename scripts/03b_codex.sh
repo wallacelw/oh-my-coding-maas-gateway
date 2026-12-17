@@ -79,6 +79,25 @@ fi
 # ── 3. Acquire virtual key (idempotent) ──
 log_info "Configuring LiteLLM virtual key..."
 
+# Candidate 1: the .env credential record (CODEX_VIRTUAL_KEY) — .env
+# first, the tool config as fallback, mint last (the credential record).
+if [ -z "$VIRTUAL_KEY" ] && [ -n "${CODEX_VIRTUAL_KEY:-}" ] && [[ "${CODEX_VIRTUAL_KEY}" == sk-* ]]; then
+  if [ "$DRY_RUN" = true ]; then
+    VIRTUAL_KEY="$CODEX_VIRTUAL_KEY"
+    log_ok "Using virtual key from .env: $(mask_key "$VIRTUAL_KEY")"
+  elif retry_curl -sf -m $CURL_TIMEOUT "$LITELLM_URL/v1/responses" \
+       --config - \
+       -H "Content-Type: application/json" \
+       -d '{"model":"deepseek-v4.1-flash-1017","input":"ok"}' <<CURLCFG; then
+header = "Authorization: Bearer $CODEX_VIRTUAL_KEY"
+CURLCFG
+    log_ok "Virtual key from .env is valid. Reusing: $(mask_key "$CODEX_VIRTUAL_KEY")"
+    VIRTUAL_KEY="$CODEX_VIRTUAL_KEY"
+  else
+    log_warn "Virtual key in .env is invalid or expired. Trying the tool config / minting new."
+  fi
+fi
+
 if [ -z "$VIRTUAL_KEY" ] && [ -f "$CODEX_DIR/.env" ]; then
   EXISTING_KEY=$(sed -n 's/^LITELLM_CODEX_API_KEY=\(.*\)/\1/p' "$CODEX_DIR/.env" 2>/dev/null || true)
   if [ -n "$EXISTING_KEY" ] && [[ "$EXISTING_KEY" == sk-* ]]; then
@@ -110,6 +129,16 @@ if [ -z "$VIRTUAL_KEY" ]; then
       exit 1
     fi
     log_ok "Virtual key: $(mask_key "$VIRTUAL_KEY")"
+  fi
+fi
+
+# Record the key in .env — the single credential record. No-op when the
+# record already holds this key; never in dry-run (placeholder key).
+if [ "$DRY_RUN" != true ] && [ "${CODEX_VIRTUAL_KEY:-}" != "$VIRTUAL_KEY" ]; then
+  if update_env_var "$PROJECT_DIR" CODEX_VIRTUAL_KEY "$VIRTUAL_KEY"; then
+    log_ok "Virtual key recorded in .env (CODEX_VIRTUAL_KEY)"
+  else
+    log_warn "Could not record the virtual key in .env"
   fi
 fi
 
@@ -183,6 +212,11 @@ fi
 if [ -f "$CODEX_CONFIG" ]; then
   if [ "$NEW_CONFIG" = "$(cat "$CODEX_CONFIG")" ]; then
     log_info "Config unchanged — skipping write"
+    # Fix permissions even when content unchanged (external tools may relax it)
+    if [ "$(file_perms "$CODEX_CONFIG")" != "600" ]; then
+      chmod 600 "$CODEX_CONFIG"
+      log_ok "Fixed permissions: $CODEX_CONFIG (600)"
+    fi
   else
     backup_with_prune "$CODEX_CONFIG" >/dev/null
     echo "$NEW_CONFIG" > "$CODEX_CONFIG"
@@ -203,6 +237,10 @@ NEW_ENV="LITELLM_CODEX_API_KEY=$VIRTUAL_KEY"
 if [ -f "$ENV_FILE" ]; then
   if [ "$NEW_ENV" = "$(cat "$ENV_FILE")" ]; then
     log_info ".env unchanged — skipping write"
+    if [ "$(file_perms "$ENV_FILE")" != "600" ]; then
+      chmod 600 "$ENV_FILE"
+      log_ok "Fixed permissions: $ENV_FILE (600)"
+    fi
   else
     echo "$NEW_ENV" > "$ENV_FILE"
     chmod 600 "$ENV_FILE"

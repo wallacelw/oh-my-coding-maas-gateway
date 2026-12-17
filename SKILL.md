@@ -56,10 +56,8 @@ reference (purpose, domain, behavior), see [REFERENCE.md in the repo root — §
 |--------|-----------|
 | `scripts/bootstrap.sh` | `--tool=`, `--virtual-key=`, `--api-key=`, `-y`/`--yes`, `--dry-run`, `--no-skill`, `--no-bundles` |
 | `scripts/update.sh` | `--check`, `--all`, `--dry-run` |
-| `scripts/04_skills_mcps.sh` | `--yes`, `--dry-run`, `--no-skill`, `--no-rea`, `--no-drawio`, `--refresh-only`, `--strict`, `--skip-<tool>` |
+| `scripts/04_skills_mcps.sh` | `--yes`, `--dry-run`, `--no-skill`, `--no-rea`, `--no-drawio`, `--refresh-only`, `--strict`, `--skip-<tool>`, `--remove [--skill] [--rea] [--drawio] [--tool=LIST] [--purge]` |
 | `scripts/05_validate.sh` | `--litellm-only`, `--opencode-only`, `--codex-only`, `--claude-code-only`, `--pi-only`, `--skip-opencode`, `--skip-codex`, `--skip-claude-code`, `--skip-pi`, `--skip-bundles`, `--dry-run` |
-| `scripts/06_backup.sh` | `--restore FILE`, `--keep N`, `--dry-run`, `--yes` |
-| `scripts/07_dashboard_shots.sh` | `--out=`, `--dry-run` |
 | `scripts/install-skill.sh` | `--name=`, `--source=`, `--dry-run` |
 | `scripts/uninstall.sh` | `--tool=`, `--docker`, `--repo`, `--all`, `--dry-run`, `--yes`, `--bundles` |
 | `scripts/02_litellm.sh` | `--routing-strategy=`, `--dry-run` |
@@ -280,28 +278,7 @@ curl -sf 'http://127.0.0.1:9090/api/v1/query?query=litellm_spend_metric_total' |
 curl -sf 'http://127.0.0.1:9090/api/v1/query?query=rate(litellm_deployment_failure_responses_total[5m])' | jq .
 ```
 
-Grafana: `http://127.0.0.1:3000` — 44-panel dashboard (7 row headers + 37 visualization panels).
-
-### Visual dashboard verification
-
-After any change to `configs/grafana/dashboards/main.json`, capture the
-rendered dashboard and review it visually — JSON validity says nothing
-about layout, colors, or broken queries.
-
-```bash
-./scripts/07_dashboard_shots.sh   # writes full.png + band-NN.png to /tmp/dashboard-shots
-```
-
-Feed the bands to a vision-capable agent and have it check them against
-the design intent: row order, panel alignment, color semantics, units in
-titles, and empty or broken panels. Fix defects, re-run the script, and
-re-verify until clean. `05_validate.sh` reports whether the capture
-capability is installed (pass/skip — optional, no hard dependency).
-One-time setup:
-
-```bash
-pip3 install --user --break-system-packages playwright && python3 -m playwright install chromium
-```
+Grafana: `http://127.0.0.1:3000` — 43-panel dashboard (7 row headers + 36 visualization panels).
 
 ## Verify Spend and Off-Peak Discount
 
@@ -362,7 +339,7 @@ container may have loaded a config without `off_peak_pricing` blocks — check
 | Grafana not reachable | `docker compose up -d grafana`, wait 20s |
 | Docker daemon not running | `systemctl start docker` |
 | Port 4000/3000/9090 in use | `lsof -i :<port>`, stop conflicting process |
-| Need to preserve spend history before a reset | `./scripts/06_backup.sh` first — then `docker compose down -v` is safe |
+| Need to preserve spend history before a reset | `docker compose exec -T db pg_dump --clean --if-exists -U llmproxy litellm > dump.sql` first — then `docker compose down -v` is safe |
 | `git pull` conflicts on upgrade | `git stash && git pull && git stash pop` |
 | Coding tool outdated version | `./scripts/update.sh --check` to see available updates, then `./scripts/update.sh` to update |
 | opencode config invalid or wrong shape (v1-era flat MCP block, `permission` object, `agent.*.disable`) | `./scripts/03a_opencode.sh` (rewrites the v2 config and migrates legacy MCP entries) |

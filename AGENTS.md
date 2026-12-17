@@ -348,9 +348,9 @@ consistent, and readable. These standards apply to ALL scripts.
 ## Project Structure
 
 ```
-scripts/          — install pipeline (bootstrap, numbered steps 01-07 + 03a-03d,
+scripts/          — install pipeline (bootstrap, numbered steps 01-05 + 03a-03d,
                    update.sh, uninstall.sh, install-skill.sh)
-scripts/helpers/   — shared helper libraries (prereqs, keys, common, models, skills, mcp, versions, grafana_shots)
+scripts/helpers/   — shared helper libraries (prereqs, keys, common, models, skills, mcp, versions)
 skills/            — vendored agent tool bundle skills (drawio), installed by 04_skills_mcps.sh
 configs/          — component configs grouped by service
 configs/litellm/   — LiteLLM config (config.yaml, emitted inline by 02_litellm.sh)

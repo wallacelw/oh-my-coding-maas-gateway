@@ -29,7 +29,12 @@ services:
     # Acceptable because: (1) vars are container-local and not exposed to host,
     # (2) .env contains only vars needed by this stack (single MaaS key since
     # the 1a review), (3) wholesale injection stays simpler than enumerating.
-    # Do NOT add unrelated secrets to .env — they will leak into the container.
+    # The coding-tool virtual keys (OPENCODE/CODEX/CLAUDE_CODE/PI_VIRTUAL_KEY,
+    # the .env credential record) also ride along — acceptable because they
+    # are strictly weaker credentials than LITELLM_MASTER_KEY, which this
+    # container already holds; they grant nothing new.
+    # Do NOT add unrelated (non-stack) secrets to .env — they will leak into
+    # the container.
     env_file:
       - .env
     depends_on:

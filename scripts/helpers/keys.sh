@@ -21,6 +21,11 @@
 #       with that alias (rotate-and-replace). Callers probe their own config
 #       first for reuse. Prints the key (sk-...) to stdout.
 #       Returns 1 on failure. Requires LITELLM_MASTER_KEY to be set.
+#
+#   update_env_var <project_dir> <VAR> <value>
+#       Replaces or appends VAR="<value>" in <project_dir>/.env, preserving
+#       every other line. No-op when .env is missing. Enforces 600. Used by
+#       03a-03d to record minted virtual keys (the credential record).
 
 # Ensure logging helpers are available
 if ! declare -F log_error >/dev/null 2>&1; then
@@ -65,6 +70,36 @@ resolve_master_key() {
 
   log_error "LITELLM_MASTER_KEY not found. Set it in .env or environment."
   return 1
+}
+
+# Update or append VAR="<value>" in <project_dir>/.env, preserving every
+# other line (comments, user vars, ordering). No-op when .env is missing.
+# Enforces 600 on every write. Used by 03a-03d to record minted virtual
+# keys — the .env credential record. The value passes through ENVIRON
+# (not awk -v) so escape sequences in it are never mangled.
+# Usage: update_env_var <project_dir> <VAR> <value>
+update_env_var() {
+  local project_dir="$1" var="$2" value="$3"
+  local env_file="$project_dir/.env"
+  # Missing .env = the record was NOT made — fail loudly (the callers warn;
+  # a false "recorded" claim would send users to a file without the key).
+  if [ ! -f "$env_file" ]; then
+    return 1
+  fi
+  local tmp
+  tmp=$(mktemp) || return 1
+  if ! V="$var" L="${var}=\"${value}\"" awk '
+      BEGIN { v = ENVIRON["V"]; l = ENVIRON["L"] }
+      index($0, v "=") == 1 { print l; found = 1; next }
+      { print }
+      END { if (!found) { print ""; print l } }
+    ' "$env_file" > "$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod 600 "$tmp"
+  mv "$tmp" "$env_file"
+  return 0
 }
 
 # Validate a MaaS key against the /models endpoint.

@@ -259,7 +259,7 @@ _print_row() {
   local status
   if [ "${UPDATE_METHODS[$i]}" = "pinned" ]; then
     new="—"
-    status="${C_DIM}pinned — major upgrades are manual (data dir format changes; use 06_backup.sh restore procedure)${C_RESET}"
+    status="${C_DIM}pinned — major upgrades are manual (data dir format changes; dump first: docker compose exec -T db pg_dump -U llmproxy litellm > dump.sql)${C_RESET}"
   elif [ "${UPDATE_METHODS[$i]}" = "bundle-pin" ]; then
     # Drift row: installed version vs the repo pin (helpers/versions.sh).
     if [ -z "${CUR_VERSIONS[$i]}" ]; then
