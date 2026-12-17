@@ -20,6 +20,8 @@
 #   log_warn "msg"             — yellow ⚠ (stderr)
 #   log_error "msg"            — red ✗ (stderr)
 #   log_dim "msg"              — dim secondary text
+#   log_desc "msg"             — cyan ℹ description text
+#   log_done "msg"             — green ✓ with dim text (completion line)
 #
 #   ── Prompts (interactive, auto-default on non-TTY) ──
 #   prompt_yesno "question" [y|n]  — returns 0 (yes) or 1 (no)
@@ -348,7 +350,10 @@ run_with_spinner() {
   local spin='|/-\'
   local i=0 pid rc
   local tmpfile
-  tmpfile=$(mktemp 2>/dev/null || echo "/tmp/.spinner.$$")
+  # No predictable-path fallback: on a multiuser box a pre-created
+  # /tmp/.spinner.$$ (sticky-bit /tmp) breaks the redirect anyway —
+  # fail loudly instead of writing to a guessable path.
+  tmpfile=$(mktemp) || return 1
   printf "  ${C_DIM}%s... ${C_RESET}" "$msg" >&2
   "$@" &>"$tmpfile" &
   pid=$!

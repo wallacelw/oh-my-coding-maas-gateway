@@ -24,7 +24,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$SCRIPT_DIR/helpers/common.sh"
-source "$SCRIPT_DIR/helpers/versions.sh"  # REA_AGENTS_VERSION / DRAWIO_MCP_VERSION pins
+source "$SCRIPT_DIR/helpers/versions.sh"  # the versions manifest (SLIM_VERSION, OPENCODE_MIN_VERSION, bundle pins)
 
 
 # Project version (display only)
@@ -509,10 +509,10 @@ update_component() {
       # Update slim plugin
       run_filtered "slim" bunx "oh-my-opencode-slim@latest" install --no-tui \
         || { log_error "oh-my-opencode-slim update failed"; return 1; }
-      # Update SLIM_VERSION in 03a_opencode.sh (repo file mutation)
-      log_warn "Updating SLIM_VERSION in tracked file scripts/03a_opencode.sh"
-      backup_with_prune "$SCRIPT_DIR/03a_opencode.sh" >/dev/null
-      sed -i "s/SLIM_VERSION=\"[^\"]*\"/SLIM_VERSION=\"$new_ver\"/" "$SCRIPT_DIR/03a_opencode.sh"
+      # Update SLIM_VERSION in the versions manifest (repo file mutation)
+      log_warn "Updating SLIM_VERSION in tracked file scripts/helpers/versions.sh"
+      backup_with_prune "$SCRIPT_DIR/helpers/versions.sh" >/dev/null
+      sed -i "s/SLIM_VERSION=\"[^\"]*\"/SLIM_VERSION=\"$new_ver\"/" "$SCRIPT_DIR/helpers/versions.sh"
       # Also update $schema pin in slim template to prevent repo drift
       sed -i "s|oh-my-opencode-slim@[0-9.]*|oh-my-opencode-slim@${new_ver}|" \
         "$PROJECT_DIR/configs/opencode/oh-my-opencode-slim.json.template"
@@ -524,7 +524,7 @@ update_component() {
         "$PROJECT_DIR/INSTALLATION.md"
       sed -i 's|`oh-my-opencode-slim` (v\?[0-9]\+\.[0-9]\+\.[0-9]\+|`oh-my-opencode-slim` (v'"${new_ver}"'|' \
         "$PROJECT_DIR/REFERENCE.md"
-      git -C "$PROJECT_DIR" commit --only scripts/03a_opencode.sh configs/opencode/oh-my-opencode-slim.json.template INSTALLATION.md REFERENCE.md \
+      git -C "$PROJECT_DIR" commit --only scripts/helpers/versions.sh configs/opencode/oh-my-opencode-slim.json.template INSTALLATION.md REFERENCE.md \
         -m "Bump SLIM_VERSION to $new_ver" --quiet 2>/dev/null \
         || log_warn "Commit failed for slim version bump"
       # Re-apply opencode configs from repo templates. The slim installer

@@ -23,19 +23,20 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 OPENCODE_DIR="$HOME/.config/opencode"
 OPENCODE_CONFIG="$OPENCODE_DIR/opencode.json"
 
-# Single source of truth for the slim plugin version. Substituted into the
+# The slim plugin version pin (SLIM_VERSION) lives in helpers/versions.sh —
+# the stack's versions manifest, sourced below. Substituted into the
 # $schema URL of oh-my-opencode-slim.json.template and into the installer
 # command; slim's own installer owns the `plugins` entry it writes into
 # opencode.json (the v2 template carries no plugin pin), so SLIM_VERSION is
 # the only value that matters.
-SLIM_VERSION="3.0.9"
 OPENCODE_INSTALL_URL="https://opencode.ai/v2/install"
 CURL_TIMEOUT=15
 
 source "$SCRIPT_DIR/helpers/prereqs.sh"
 source "$SCRIPT_DIR/helpers/common.sh"
 source "$SCRIPT_DIR/helpers/keys.sh"
-# OPENCODE_MIN_VERSION (the opencode binary floor) lives in versions.sh.
+# SLIM_VERSION (the plugin pin) + OPENCODE_MIN_VERSION (the binary floor)
+# live in versions.sh.
 source "$SCRIPT_DIR/helpers/versions.sh"
 source_env "$PROJECT_DIR"
 

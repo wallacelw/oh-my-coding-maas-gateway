@@ -120,7 +120,7 @@ MEASURE_HEIGHT = """() => {
     return h;
 }"""
 
-# Coupled to the current dashboard's size: the 44-panel layout renders
+# Coupled to the current dashboard's size: the 43-panel layout renders
 # ~4,400px tall, far above this gate, while a blank or login page stays
 # near the 1050px viewport. A future compact redesign under 2000px would
 # fail this gate despite a healthy dashboard — lower the constant

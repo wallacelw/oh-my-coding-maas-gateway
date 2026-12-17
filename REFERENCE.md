@@ -133,7 +133,7 @@ Pi), see **[TOOLS.md](./TOOLS.md)**.
 | — | `helpers/models.sh` | Model catalog (MODELS array, sourced by bootstrap.sh, 02_litellm.sh, 03d_pi.sh, 05_validate.sh). Also update `opencode.json.template` and `model_catalog.json` when adding models (the LiteLLM `config.yaml` is emitted inline from this catalog). Add to `REASONING_MODELS` if the model surfaces reasoning (`reasoning_effort` pass-through or thinking mode); add to `OFF_PEAK_PRICING` if it has off-peak pricing; add to `VISION_MODELS` if it accepts image input (set `modalities` to include `image` in `input` on its `opencode.json.template` entries). Update `configs/opencode/oh-my-opencode-slim.json.template` only if agents should use the new model. |
 | — | `helpers/skills.sh` | Companion skill install/uninstall helpers for each agent tool + directory-based bundle install (per-file drift detection) |
 | — | `helpers/mcp.sh` | Merge-safe MCP server registration per tool (opencode `.mcp.servers`, codex `[mcp_servers.*]` sentinel blocks, claude/pi `.mcpServers`); register/unregister/verify |
-| — | `helpers/versions.sh` | Component version table for the bootstrap install summary (show_installed_versions) + bundle pins (REA_AGENTS_VERSION, DRAWIO_MCP_VERSION, NODE_MCP_MIN_VERSION) |
+| — | `helpers/versions.sh` | The versions manifest — every pin with no native home (`SLIM_VERSION`, `OPENCODE_MIN_VERSION`, bundle pins `REA_AGENTS_VERSION` / `DRAWIO_MCP_VERSION` / `NODE_MCP_MIN_VERSION`; compose image tags stay compose-native in `docker-compose.yml`) + the component version table for the bootstrap install summary (`show_installed_versions`) |
 | — | `helpers/grafana_shots.py` | Headless Grafana dashboard screenshot capture helper used by `07_dashboard_shots.sh` (playwright-based) |
 
 ### Models

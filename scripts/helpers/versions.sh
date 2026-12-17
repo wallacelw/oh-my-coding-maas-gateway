@@ -9,8 +9,8 @@
 #       project, opencode, oh-my-opencode-slim, codex, claude-code, pi,
 #       litellm, postgresql, prometheus, grafana
 #
-# Sourced by: bootstrap.sh, 02_litellm.sh, 03d_pi.sh, 04_skills_mcps.sh,
-# 05_validate.sh, update.sh
+# Sourced by: bootstrap.sh, 02_litellm.sh, 03a_opencode.sh, 03d_pi.sh,
+# 04_skills_mcps.sh, 05_validate.sh, update.sh
 # (helpers/common.sh must be sourced first —
 # C_BOLD/C_DIM/C_RESET colors come from there).
 #
@@ -18,20 +18,29 @@
 # a missing tool or file yields an empty value, printed as a dim
 # "(not installed)" — never a set -e trap.
 
-# ── Agent tool bundle pins ───────────────────────────────────
-# Pinned versions for the optional-but-default-on agent tool bundles
-# installed by scripts/04_skills_mcps.sh and checked by scripts/05_validate.sh.
-# rea-agents 6.10.x `rea setup --client opencode` writes the v2 `mcp.servers`
-# config shape that opencode v2 reads (see helpers/mcp.sh) — paired with the
-# opencode v2 migration.
+# ── Versions manifest ────────────────────────────────────────
+# This file is the stack's single versions manifest: every pin that has no
+# native home lives here. Docker image tags are compose-native and stay in
+# docker-compose.yml (compose_image_tag parses them); codex/claude/pi are
+# npm-latest at install time by design (no pins).
+
+# Agent tool bundle pins — the additional bundles (REA, drawio) installed
+# on demand by scripts/04_skills_mcps.sh (lean-all: not default) and
+# checked by scripts/05_validate.sh. rea-agents 6.10.x
+# `rea setup --client opencode` writes the v2 `mcp.servers` config shape
+# that opencode v2 reads (see helpers/mcp.sh).
 REA_AGENTS_VERSION="6.10.1"
 DRAWIO_MCP_VERSION="1.13.1"
 # REA (rea-agents) requires Node >= 22.23.4; the drawio stdio server runs on
 # the same resolved node. Both bundles share this floor.
 NODE_MCP_MIN_VERSION="22.23.4"
 
-# ── opencode binary floor ────────────────────────────────────
-# Floor is slim's engines.opencode — bump together with SLIM_VERSION.
+# ── opencode + slim pins ─────────────────────────────────────
+# The slim plugin pin — substituted into the installer command and the
+# template $schema URL by 03a; update.sh's slim path seds it here.
+SLIM_VERSION="3.0.9"
+# The opencode binary floor — slim's engines.opencode; bump together
+# with SLIM_VERSION.
 OPENCODE_MIN_VERSION="2.3.0"
 
 # ── Repo file pin getters ────────────────────────────────────
@@ -39,12 +48,11 @@ OPENCODE_MIN_VERSION="2.3.0"
 # 02_litellm.sh / 05_validate.sh / update.sh, so each pin is parsed in exactly
 # one place.
 
-# slim_version <project_dir>
-#   Print the SLIM_VERSION pinned in scripts/03a_opencode.sh.
+# slim_version [project_dir]
+#   Print the SLIM_VERSION pin from this file (the versions manifest).
+#   The project_dir argument is retained for call-site compatibility.
 slim_version() {
-  local project_dir="${1:-${PROJECT_DIR:-.}}"
-  grep 'SLIM_VERSION=' "$project_dir/scripts/03a_opencode.sh" 2>/dev/null \
-    | head -1 | sed 's/.*="\([^"]*\)".*/\1/' || true
+  echo "${SLIM_VERSION:-}"
 }
 
 # compose_image_tag <service> [compose_file]
@@ -93,7 +101,7 @@ show_installed_versions() {
   v_claude=$(claude --version 2>/dev/null | sed 's/ (Claude Code)//' || echo "")
   v_pi=$(pi --version 2>/dev/null || echo "")
 
-  # oh-my-opencode-slim — pinned in scripts/03a_opencode.sh
+  # oh-my-opencode-slim — pinned in this file (SLIM_VERSION, the manifest)
   v_slim=$(slim_version "$project_dir")
 
   # Docker image tags pinned in docker-compose.yml

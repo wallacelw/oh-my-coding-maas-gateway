@@ -63,8 +63,11 @@ OFF_PEAK_PRICING=(
 
 # Models that surface reasoning — via reasoning_effort pass-through
 # (glm-5.3) or thinking mode (deepseek-v4.1-flash-1017)
-# (glm-5.3: high/low, always thinks; deepseek-v4.1-flash-1017: thinking
-#  mode, configurable, 96K max reasoning len)
+# (glm-5.3: low/high/max — low = lightweight, high = enhanced, max = deep,
+#  MaaS default max; the stack pins high as the documented deviation;
+#  always thinks. deepseek-v4.1-flash-1017: effort ignored by MaaS on the
+#  OpenAI endpoint, officially none/low/high/max on the anthropic
+#  endpoint — high or max = deep, default high)
 REASONING_MODELS=(
   "glm-5.3"
   "deepseek-v4.1-flash-1017"

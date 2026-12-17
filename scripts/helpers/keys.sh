@@ -8,7 +8,8 @@
 # undefined (see the guard below).
 #
 # Sourced by:
-#   01_env.sh, 03a_opencode.sh, 03b_codex.sh, 03c_claude_code.sh, 03d_pi.sh
+#   01_env.sh, 03a_opencode.sh, 03b_codex.sh, 03c_claude_code.sh, 03d_pi.sh,
+#   bootstrap.sh
 #
 # Provides:
 #   resolve_master_key <project_dir>
@@ -169,7 +170,7 @@ CURLCFG
   # LiteLLM enforces unique key aliases: when the alias is already taken the
   # mint returns 400 "already exists" — on that collision, delete the
   # existing key (its alias slot is being replaced) and retry immediately.
-  local max_attempts=3 response=""
+  local max_attempts=3 response="" attempt
   for attempt in $(seq 1 $max_attempts); do
     response=$(curl -s --connect-timeout 10 --max-time 30 -X POST "$litellm_url/key/generate" \
       --config - \
