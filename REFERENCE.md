@@ -865,12 +865,13 @@ codex --model glm-5.3              # general purpose (default)
 default (codex's full value list: none/minimal/low/medium/high/xhigh/max/
 ultra; the catalog constrains what the picker offers). Per model:
 
-- **glm-5.3**: supports `low`/`high` (the catalog's
-  `supported_reasoning_levels`; low = enhanced thinking, high = deep —
-  the same provider mapping the slim variants use). Verified end-to-end:
-  the effort reaches MaaS through the Responses bridge and differentiates
-  thinking depth (measured 24–28 vs 29–37 reasoning tokens on the same
-  prompt). The in-session `/model` picker also offers both levels.
+- **glm-5.3**: supports `low`/`high`/`max` (the catalog's
+  `supported_reasoning_levels`; the official MaaS mapping: low =
+  lightweight, high = enhanced, max = deep — default max). Verified
+  end-to-end: the effort reaches MaaS through the Responses bridge
+  and differentiates thinking depth (measured 24–28 low vs 29–37
+  high reasoning tokens on the same prompt). The in-session
+  `/model` picker offers all three levels.
 - **deepseek-v4.1-flash-1017**: no supported levels (effort `none`) —
   MaaS ignores `reasoning_effort` for it (verified empirically: no
   thinking-depth change); its thinking runs at the provider default.
@@ -899,7 +900,7 @@ eat the upstream 400. Declared per model:
 
 ## Claude Code CLI
 
-**Connection:** Claude Code → `/v1/messages` → LiteLLM **native `/v1/messages` passthrough** (`custom_openai/` deployment + `model_info.supported_endpoints` opt-in — the Anthropic body is forwarded **unchanged**) → MaaS `/anthropic/v1/messages` (the officially documented Anthropic-compatible endpoint, CN-Hong Kong)
+**Connection:** Claude Code → `/v1/messages` → LiteLLM **native `/v1/messages` passthrough** (`custom_openai/` deployment + `model_info.supported_endpoints` opt-in — the Anthropic body is forwarded **unchanged**) → MaaS `/anthropic/v1/messages` (the officially documented Anthropic-compatible endpoint — CN-Hong Kong only; `ap-southeast-1` **is** Huawei's Hong Kong region, so this deployment satisfies the constraint)
 
 Claude Code CLI connects to LiteLLM via the Anthropic Messages API. The
 claude-* deployments use the passthrough (not the `anthropic/` SDK

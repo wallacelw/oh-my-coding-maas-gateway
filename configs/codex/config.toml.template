@@ -27,25 +27,25 @@
 # (pasted images are referenced by path, not inlined — no upstream 400) and
 # deepseek-v4.1-flash-1017 text+image (vision).
 #
-# Reasoning effort: glm-5.3 supports low/high (the catalog's
-# supported_reasoning_levels; low = enhanced thinking, high = deep — the
-# same mapping the slim variants use). The scalar below sets the
-# persistent default; deepseek ignores reasoning effort at the provider
-# (verified empirically — its thinking runs at the provider default).
+# Reasoning effort: glm-5.3 supports low/high/max (the catalog's
+# supported_reasoning_levels; the official MaaS mapping: low =
+# lightweight, high = enhanced, max = deep — default max). The scalar
+# below sets the persistent default; deepseek ignores reasoning effort
+# at the provider (verified empirically — its thinking runs at the
+# provider default).
 # ─────────────────────────────────────────────────────────────────────────────
 
 model = "glm-5.3"
 model_provider = "litellm_proxy"
 model_catalog_json = "<CODEX_HOME>/model_catalog.json"
 model_reasoning_effort = "high"
+check_for_update_on_startup = false  # locked: updates only with the whole stack (update.sh)
 
 [model_providers.litellm_proxy]
 name = "LiteLLM Proxy"
 base_url = "http://127.0.0.1:4000/v1"
 env_key = "LITELLM_CODEX_API_KEY"
 wire_api = "responses"
-
-check_for_update_on_startup = false  # locked: updates only with the whole stack (update.sh)
 
 [agents]
 enabled = false

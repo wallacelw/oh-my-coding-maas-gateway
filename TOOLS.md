@@ -18,7 +18,8 @@ limits are shared.
   max = deep, default max) and `deepseek-v4.1-flash-1017` (fast,
   vision-capable; effort **ignored by MaaS on the OpenAI endpoint** —
   verified empirically — but officially supported on the anthropic
-  endpoint: none/low/high, default high).
+  endpoint: none/low/high/max — high or max = deep
+  reasoning, default high).
 - **No first-party cloud features anywhere**: server-side web search,
   remote/provider compaction, and hosted tool backends are OpenAI /
   Anthropic first-party services — unavailable through the gateway.
@@ -32,17 +33,18 @@ limits are shared.
 - **Updates locked to the stack**: no tool self-updates or checks
   for updates; every component updates only with the whole stack
   via `update.sh`.
-- **Prompt-cache economics**: the provider prompt-cache serves ~90% of
-  input tokens at ~19% of input price on warm traffic (cache-read
-  2.6e-07 vs input 1.4e-06 per token); identical prefixes across
-  requests are cheap, cold starts pay full input price.
+- **Prompt-cache economics**: the provider prompt-cache serves ~90%
+  of input tokens at a fraction of input price on warm traffic
+  (cache-read vs input per token: glm ~19%, deepseek ~2%);
+  identical prefixes across requests are cheap, cold starts pay
+  full input price.
 
 ## At a glance
 
 | Capability | opencode + slim | opencode standalone | Codex CLI | Claude Code | Pi |
 |---|---|---|---|---|---|
 | Connection | Chat Completions via LiteLLM | Chat Completions via LiteLLM | Responses API, bridged by LiteLLM | `/v1/messages` — native passthrough (Anthropic body unchanged) | Chat Completions via LiteLLM (`openai-completions`) |
-| Reasoning control | per-agent variants (`high`/`low`) | none (model default) | `model_reasoning_effort` (glm `high`/`low`; deepseek none) | picker/effort (cosmetic for glm on this endpoint) | `/thinking` levels + `--model id:level` (glm `low`/`high`/`max`; default `high` — `medium` 400s on MaaS) |
+| Reasoning control | per-agent variants (`high`/`low`) | none (model default) | `model_reasoning_effort` (glm `low`/`high`/`max`; deepseek none) | picker/effort (cosmetic for glm on this endpoint) | `/thinking` levels + `--model id:level` (glm `low`/`high`/`max`; default `high` — `medium` 400s on MaaS) |
 | Agents | 8 (orchestrator, oracle, council, librarian, explorer, designer, fixer, observer) | opencode built-ins only | none (subagents disabled) | subagents (client-side Explore/Agent tool) | none (not built in — extensions exist) |
 | Subagents | yes — native + advisory chains (depth 2 → @observer) | yes — native task tool | **no** | yes — via the alias mappings | **no** (third-party extensions only) |
 | Council / consensus | yes — 3 councillors (alpha/beta/gamma) | no | no | no | no |
@@ -146,8 +148,10 @@ is uninstalled).
   non-interactive `codex exec`.
 - **Reasoning effort control**: `model_reasoning_effort = "high"` in
   `config.toml` (persistent) or the `/model` picker — glm offers
-  `high`/`low`, verified to reach MaaS and differentiate thinking depth;
-  per-session override without config via the picker.
+  `low`/`high`/`max` (the official MaaS mapping: low = lightweight,
+  high = enhanced, max = deep — default max), verified to reach MaaS
+  and differentiate thinking depth; per-session override without
+  config via the picker.
 - **Honest image handling** (catalog `input_modalities`): glm is
   text-only — pasted images are referenced by path (never inlined, no
   400 possible), `view_image` is gated, and the model can still analyze
@@ -227,8 +231,9 @@ updates via `update.sh` / `claude update`).
   goes to `claude-deepseek-v4.1-flash-1017` (vision).
 - **`reasoning_effort` is cosmetic for glm** on this endpoint —
   officially documented levels (low/high/max, default max) but
-  empirically no thinking-depth differentiation (probe-verified);
-  deepseek defaults to high.
+  empirically no thinking-depth differentiation was measured
+  (probe-verified), so the documented default does not imply
+  deeper thinking in practice; deepseek defaults to high.
 - Cross-turn thinking-signature replay is untested; Claude Code's
   documented auto-retry strips rejected signatures if the upstream
   refuses them.
