@@ -1,0 +1,292 @@
+# Stage 4b — Numbered scripts line-by-line review (dossier)
+
+Status: **FOR REVIEW** — gate 4b
+Built: 2026-12-18 · branch `opencode-v2` @ `10727fd` (VERSION 2.4.0)
+Scope: `scripts/01–07` + `03a–03d` (4,816 lines, all read line-by-line) +
+the nine accumulated fold-ins from the plan.
+
+## Evidence base
+
+- **Static**: `bash -n` clean on all 10 scripts (4a's run; re-verified
+  after the fold-in).
+- **Live (2026-12-18)**: the 3 baseline warnings identified exactly
+  (transient health-probe · drawio-absent · rea-engines-BYO); the
+  `stat -c` sites mapped (5 across 02/03a/03c/05); uninstall.sh's
+  existing `--bundles --tool=` removal path read (the 04-rework
+  context); every hand-maintained check count re-counted by hand
+  (B3 11/13, B4 28, D3 5, E3 8, F3 4 — all currently correct).
+
+## Fold-in map (plan → this dossier)
+
+| Plan fold-in | Section | Proposal |
+|---|---|---|
+| 04 per-tool install/uninstall rework | §7 | P5 (+Q1 menu defaults) |
+| Validator skip semantics | §8 | P11 (+Q2 warn vs note) |
+| Check-count bookkeeping | §8 | P12 |
+| claude-* passthrough drift check | §8 | P8 |
+| Bundle-absent gates rework | §8 | P10 |
+| pi declaration asserts | §8 | P9 |
+| Kill `grep -A 20` distance checks | §8 | P7 |
+| migration-jq unit test | §3 | P3 |
+| 02 `stat -c` vs shared helper | §2/§8 | P13 |
+
+## 1. 01_env.sh (388 lines) — [KEEP] core + 1 proposal
+
+- **[KEEP]** The whole secrets flow: per-secret preserve-or-regenerate
+  (the DB_PASSWORD volume guard is excellent — both the missing-var
+  road and the --force road), the embedded-quote guard (173–187), the
+  unknown-vars preservation grep (documented shuffle-avoidance), the
+  trap hygiene, the validation block.
+- **[PROPOSE-1]** Line 248's error says *"Use --api-key=KEY or set
+  HUAWEI_MAAS_API_KEY env var"* — **`--api-key` does not exist** (01
+  parses only `--force`). Fix the message to match reality.
+
+## 2. 02_litellm.sh (562 lines) — [KEEP] core + 2 proposals
+
+- **[KEEP]** Config generation (the emit_deployment shape — verified
+  across stages 1–3), compare-before-write with the mtime-touch
+  rationale, the port-conflict triage (ours/stale/foreign), the
+  health-wait with DB-auth and crash-loop fast-fail, the restart-only-
+  if-changed logic.
+- **[PROPOSE-13 — the `stat -c` fold-in]** Line 406 uses raw
+  `stat -c '%a'`; 05 has the portable `file_perms` helper (Linux
+  `stat -c` / BSD `stat -f`). Promote `file_perms` to common.sh and
+  use it at all five sites (02:406, 03a:284+338, 03c:186, 05 internal).
+  Note: 02 checks for **644** (config.yaml is deliberately readable by
+  the container UID) — the helper returns the mode; comparisons stay
+  at call sites. 05:386–387's `stat -c '%Y'` (mtime) is a different
+  flag — out of scope, noted.
+- **[KEEP]** The passthrough emission (supported_endpoints +
+  cache_control_ttl, lines 250–251) — the P8 drift check verifies
+  exactly these.
+
+## 3. 03a_opencode.sh (356 lines) — [KEEP] core + 1 proposal
+
+- **[KEEP]** Version-floor install logic, the bashrc legacy cleanup,
+  key reuse with live validation, the merge-preserve of external
+  registrations, the unchanged-path perm enforcement (284, 338).
+- **[PROPOSE-3 — the migration-jq unit test]** The v1→v2 MCP migration
+  jq (249–261: legacy `.mcp` entries with `enabled` → `.mcp.servers`
+  with `disabled`) is the most intricate transform in the repo and has
+  zero coverage — it only runs against a real legacy config, which no
+  longer exists anywhere. Proposal: extract it into a function
+  (`migrate_legacy_mcp_servers <json>`) and add a `--selftest` mode
+  with fixtures: (a) v1 config with enabled/disabled entries → correct
+  disabled mapping, (b) v2 config → preserved untouched, (c) mixed →
+  v2 wins over legacy, (d) the merge jq (266–272) round-trip.
+  Assertions via `jq -e`; exit 0/1. ~50 lines total.
+
+## 4. 03b_codex.sh (220 lines) — [KEEP] core + 1 proposal
+
+- **[KEEP]** The MCP-block preservation awk (byte-stable with
+  mcp_register_codex's forms), the catalog cmp-before-copy, key reuse.
+- **[PROPOSE-14]** 03b's unchanged paths (config.toml 184–185, .env
+  204–205) skip the write **without enforcing 600** — 03a and 03c both
+  fix permissions on unchanged content ("external tools may relax
+  it"). 03d has the same gap (models.json 317–318, settings.json
+  343–344). Add the perm-fix-on-unchanged to 03b and 03d for
+  consistency (4 sites, ~4 lines each).
+
+## 5. 03c_claude_code.sh (251 lines) — [KEEP] everything
+
+- **[KEEP]** The settings block (anchors, allowlist,
+  replaceBuiltInOptions — user-TUI-verified in 3c), the --slurpfile
+  merge with the arg-limit rationale, the del() cleanups for retired
+  keys, the VSCode extension handling. The `stat -c` at 186 folds into
+  P13. No other changes.
+
+## 6. 03d_pi.sh (363 lines) — [KEEP] everything
+
+- **[KEEP]** The npm-primary + pi.dev-fallback install (the
+  never-auto-start discipline: setsid/tee tricks, documented), the
+  models.json generator (input/reasoning/cost declarations — 3d-
+  verified), the settings.json merge (defaultModel +
+  defaultThinkingLevel high), the version-drift surfacing (03d
+  installs, update.sh owns updates). P14 covers the perm-on-unchanged
+  gap. No other changes.
+
+## 7. 04_skills_mcps.sh (691 lines) — THE REWORK (P5) + 2 proposals
+
+- **[KEEP]** The install machinery: per-bundle runners with
+  version-pin gating, the REA re-registration-on-version-change rule,
+  the drawio entry-existence gate, refresh-only mode, the exit-code
+  contract (0/1/3), the interactive menu's flag-locked components.
+- **[PROPOSE-16]** The header (lines 10–15) says *"optional-but-
+  default-on"* and marks all three bundles *"default on"* — **stale
+  since lean-all** (2026-12-16): no bundle is default-on; 04 is the
+  opt-in installer. Fix the header.
+- **[PROPOSE-5 — the per-tool uninstall rework, user directive
+  2026-12-15]** 04 installs; removal lives only in uninstall.sh
+  (`--bundles --tool=`, lines 119–156 — whole-stack teardown context).
+  The directive: the script that adds bundles must also remove them,
+  per tool. Proposal — a `--remove` mode on 04:
+  - `04_skills_mcps.sh --remove [--skill] [--rea] [--drawio]
+    [--tool=opencode,codex]` (default: all detected tools; `--tool=`
+    filters — same granularity as install's `--skip-*`)
+  - Removal per tool: companion → `skill_uninstall_$tool`; REA →
+    `mcp_unregister_$tool rea` + `bundle_uninstall_one
+    reverse-engineer-anything` + shared-dir cleanup
+    (`~/.agents/skills/reverse-engineer-anything` removed only when NO
+    tool still registers REA); drawio → `mcp_unregister_$tool drawio`
+    + `bundle_uninstall_one drawio` — **all helpers already exist**
+    (skills.sh/mcp.sh); 04 gains only the mode + plumbing.
+  - npm globals (rea-agents, @drawio/mcp) are NOT removed by default —
+    they're shared across tools; a `--purge` flag adds them (+
+    `rea uninstall`) for the last-tool-out case.
+  - Interactive: a remove menu mirroring the install menu;
+    `--remove --yes` for non-interactive.
+  - uninstall.sh's `--bundles` stays (whole-stack teardown also does
+    the npm uninstalls); the boundary gets documented: **04 = bundle
+    lifecycle (install/refresh/remove per tool); uninstall.sh =
+    whole-stack teardown**.
+- **[QUESTION-1]** The interactive menu pre-selects all three bundles
+  (`[1,2,3]` default). Under lean-all, is running 04 itself the
+  opt-in (keep all-3 default — my recommendation: the explicit run +
+  scope display + confirm is the consent), or should the default be
+  companion-only (`[1]`, REA/drawio opt-in per session)?
+
+## 8. 05_validate.sh (1,629 lines) — the six fold-ins + 2 proposals
+
+- **[KEEP]** The section architecture (A–H), the moderation-aware
+  health analysis, the pricing-drift detector (container cost map),
+  the M6 auth'd-catalog lesson comment, G's key-isolation design, H's
+  per-tool-optional semantics (H2/H3/H4/H7), the H1
+  registration-baked-node extraction, the H7 PATH-judging rationale.
+
+### P7 — kill the `grep -A 20` distance checks (lines 520, 541)
+
+Both off-peak checks use `grep -A 20 "model_name: \\(claude-\\)\\?$model"`
+— a fixed 20-line window. A deployment block that grows past 20 lines
+(more model_info fields) silently reads into the next block or misses
+the field. **Proposal**: a block-scoped helper — extract from the
+`- model_name: <name>` line to the next `- model_name:` (or EOF), then
+count fields within the block:
+
+```
+deployment_block <config> <model_name>   # prints the block
+```
+
+Both off-peak checks (and P8's new checks) use it. Alternative
+(considered, not recommended): 02 emits a JSON sidecar manifest — a
+second artifact that can itself drift; the config stays the source of
+truth. The BRE `\\(claude-\\)\\?` awkwardness disappears with exact
+block-header matching.
+
+### P8 — claude-* passthrough drift check (fold-in 2026-12-16)
+
+Nothing in section A verifies the keys that enable Claude Code prompt
+caching — a silent regression (02 regenerated without them) restores
+full-price billing (~5× warm-request cost). **Proposal**: for each
+model, the `claude-<model>` deployment block (via P7's helper) must
+contain `supported_endpoints:` including `/v1/messages` AND
+`cache_control_ttl: true` — 2 new checks per model (4 total at
+MODEL_COUNT=2), fail with the re-run-02 remediation.
+
+### P9 — pi declaration asserts (from 3d)
+
+F3 checks wiring only; a stale models.json/settings.json (catalog
+changed, 03d not re-run) passes today. **Proposal** (~6 checks):
+per-model `input` matches VISION membership (deepseek
+`["text","image"]`, glm `["text"]`), `reasoning` matches REASONING
+membership, `cost` present with input/output/cacheRead (cacheWrite 0);
+settings.json `defaultModel` is a catalog model and
+`defaultThinkingLevel == "high"`.
+
+### P10 — bundle-absent gates rework (fold-in 2026-12-17)
+
+H2/H3's absent-bundle warns fire on **every run for the normal lean
+state** (2 of the 3 baseline warnings). **Proposal**: absent →
+pass-with-note, matching H4's companion pattern —
+`pass "REA bundle not installed (optional — install via
+04_skills_mcps.sh)"`. Same for H7's engines warn (its own text says
+"normal — bring your own"; a warn that says normal is a note). New
+baseline: **169/0/1** (the genuinely-transient health probe) — or
+170/0/0 when the probe is clean.
+
+### P11 — validator skip semantics (user-raised 2026-12-12)
+
+Absent tool binaries FAIL today (B1/D1/E1/F1 + their config checks)
+unless `--skip-*` is passed — wrong for a deliberate partial stack.
+**Proposal**: auto-detect — absent binary → the whole section is
+skipped with a dim note (not counted), exit code reflects what's
+installed; `--skip-*` flags keep working (same path, explicit).
+**[QUESTION-2]**: your 2026-12-12 phrasing was "warn+skip" — but a
+deliberate absence warning on every run is the same noise problem P10
+removes. Recommend **note+skip** (lean-all philosophy: deliberate
+absence = normal state); warn would keep the visibility at the cost
+of a permanent warning. Which?
+
+### P12 — check-count bookkeeping
+
+The absent-config counts are hand-maintained constants: B3
+`SKIP_N=11/13`, B4 `fail_n 28`, D3 `fail_n 5`, E3 `fail_n 8`, F3
+`fail_n 4` (all re-verified correct today — but each is one
+forgot-to-bump away from drift). **Proposal**: derive them — each
+section's check list becomes a `CHECKS=(desc expr desc expr ...)`
+array; present-config → `check_jq` over it; absent-config → the count
+comes from the array's own length (`$(( $# / 2 ))`). The B4 case (25
+pairs + 3 non-jq checks) keeps its 3 as named additions. This makes
+the bookkeeping structural. Moderate refactor of B3/B4/D3/E3/F3.
+
+### P13 — file_perms promotion (see §2)
+
+05:129's helper moves to common.sh; 05 keeps using it.
+
+### Also noted (no change)
+
+- C4's hardcoded 43-panel count is a deliberate exact-count gate
+  (bump-with-dashboard documented in the 2b dossier).
+- A3's health warn is genuinely transient (background probes vs
+  moderation) — stays a warn.
+- B5's auth'd-fetch comment (the 401-clobber trap) — keep.
+
+## 9. 06_backup.sh (174 lines) — [KEEP] everything
+
+Clean: the dump sanity check (header grep), 600/700 perms, the
+ON_ERROR_STOP restore with the EXIT-trap restart guarantee, the
+10#-base prune, the empty-`--restore` guard. No changes.
+
+## 10. 07_dashboard_shots.sh (182 lines) — [KEEP] everything
+
+Clean: the capability-gathering dry-run, the fail-with-fix normal
+mode, the env-only password passing, the tilde expansion + empty-out
+guards. No changes.
+
+## Proposed changes — summary
+
+| # | File(s) | Change | Size / risk |
+|---|---|---|---|
+| P1 | 01 | fix the stale `--api-key=KEY` message | doc |
+| P3 | 03a | migration-jq extraction + `--selftest` fixtures | ~50 lines, low |
+| P5 | 04 | **the rework**: `--remove` mode (per-tool, --purge for globals) | ~120 lines, medium |
+| P7 | 05 | block-scoped `deployment_block` replaces `grep -A 20` | low |
+| P8 | 05 | claude-* passthrough drift checks (4) | low |
+| P9 | 05 | pi declaration asserts (~6) | low |
+| P10 | 05 | H2/H3/H7 absent → pass-with-note | low |
+| P11 | 05 | auto-skip absent-tool sections | medium (+Q2) |
+| P12 | 05 | derived check counts (CHECKS arrays) | medium |
+| P13 | common+02+03a+03c+05 | `file_perms` promotion, 5 sites | low |
+| P14 | 03b+03d | perm-fix-on-unchanged (4 sites) | low |
+| P16 | 04 | header: lean-all wording | doc |
+
+**Questions for the gate:**
+- **Q1** — 04's menu default under lean-all: keep all-3 (explicit run =
+  opt-in; recommended) or companion-only?
+- **Q2** — P11's absent-tool skip: note+skip (recommended) or warn+skip
+  (your original phrasing)?
+
+## Validation plan (after approval)
+
+1. `bash -n` all touched scripts; `03a --selftest` passes its fixtures.
+2. Full `./scripts/05_validate.sh` — expected new baseline **169/0/1**
+   (P10 applied; +4 P8 checks, +~6 P9 checks → total ~180; the exact
+   number reported and recorded as the new bookkeeping baseline).
+3. P5 live round-trip: `04 --remove --drawio --tool=pi --yes` on a
+   throwaway registration (install drawio for pi via 04, remove it,
+   verify mcp.json clean + skill dir gone), then re-install to restore.
+4. P7/P8 verified against the live config (all 4 passthrough checks
+   pass; off-peak checks still pass via block-scoping).
+5. P11 spot-check: `--skip-codex`-equivalent auto-skip on a PATH-
+   shadowed tool (simulated) → section skipped, exit 0.
+6. Docs sync: INSTALLATION/REFERENCE/SKILL rows for the 04 --remove
+   mode + the new validator semantics.
