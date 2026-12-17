@@ -10,6 +10,7 @@ set -euo pipefail
 #   ./scripts/update.sh --all        # update all components with updates available
 #   ./scripts/update.sh --check      # just check versions, don't update
 #   ./scripts/update.sh --dry-run    # show what would be updated (no changes)
+#   ./scripts/update.sh --no-commit  # apply updates, leave pin changes uncommitted
 #
 # Detects installed components, checks current vs latest versions, and
 # offers selective updates. Does NOT touch passwords, API keys, or

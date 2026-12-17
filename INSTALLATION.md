@@ -678,7 +678,7 @@ pi
 - **LiteLLM Admin UI:** `http://127.0.0.1:4000/ui` — view deployments, virtual
   keys, spend, budgets. Login: the admin account you create once via the UI's
   `/user/update` (e.g. `admin@localhost.dev`) — record its password in `.env`
-  as `LITELLM_UI_PASSWORD` (Proxy Auth section; placeholder until filled).
+  as `LITELLM_UI_PASSWORD` (LiteLLM Gateway section; placeholder until filled).
   Env-credential login is disabled; the master key cannot sign in to the UI.
   Note: on first login the dashboard **forces a password change** (admin-set
   passwords are flagged "temporary" — "Your password must be changed before

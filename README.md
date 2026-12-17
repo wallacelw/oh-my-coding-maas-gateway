@@ -1,8 +1,8 @@
 # oh-my-coding-maas-gateway
 
 LiteLLM proxy routing Huawei MaaS models to opencode, Codex CLI, Claude
-Code CLI, and Pi agent — with virtual keys, multi-key load balancing,
-dual-format endpoints, and Prometheus + Grafana observability.
+Code CLI, and Pi agent — with per-tool virtual keys, dual-format
+endpoints, and Prometheus + Grafana observability.
 
 ---
 
