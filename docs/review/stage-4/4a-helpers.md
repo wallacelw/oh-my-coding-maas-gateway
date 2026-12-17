@@ -1,7 +1,7 @@
 # Stage 4a — Helpers line-by-line review (dossier)
 
-Status: **FOR REVIEW** — gate 4a
-Built: 2026-12-18 · branch `opencode-v2` @ `ea6a15d` (VERSION 2.4.0)
+Status: **CLOSED — gate approved 2026-12-18** (all 9 proposals + 4 oracle findings)
+Built: 2026-12-18 · branch `opencode-v2` @ `8c905a1` (dossier) → `a9869c7` (implementation)
 Scope: `scripts/helpers/` — common.sh, versions.sh, keys.sh, models.sh,
 skills.sh, mcp.sh, prereqs.sh, grafana_shots.py (1,748 lines shell + 256
 Python). Fold-in: the single versions manifest.
