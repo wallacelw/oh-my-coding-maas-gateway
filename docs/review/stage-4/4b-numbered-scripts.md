@@ -342,6 +342,66 @@ tool configs), and there is no unified "who holds what" view.
 keep all-3 (explicit run = opt-in) · Q2 = note+skip · 06/07 = remove
 entirely · .env = keys in .env.
 
+## 12. The council review (2026-12-18 — pre-gate, user-requested)
+
+Three seats (alpha: removals + .env record; beta: the 04 --remove mode;
+gamma: the 05 hardening) + synthesis. **Unanimous: no HIGH findings;
+the stage is sound to close once the fix-now set lands.** All
+fix-now items were implemented and re-validated before the gate:
+
+- **M1 (beta)**: the `mcp_unregister_*` helpers always return 0 by
+  contract — the remove mode's failure branches were dead code and a
+  corrupt config would silently no-op with a success message. Fixed:
+  post-unregister re-verification (mirroring install's post-write
+  verify); still-present now counts as a failure.
+- **M2 (alpha)**: INSTALLATION's restore one-liner was missing
+  `-v ON_ERROR_STOP=1` — a regression of the documented 1.18.0
+  false-success fix. Fixed (REFERENCE already had it).
+- **M3 (alpha)**: `--virtual-key=` was the one unvalidated write into
+  the credential record. Fixed per the user decision: an `sk-` format
+  check at input time in all four 03x (the live probe is a documented
+  follow-up; the B5 smoke test still catches a bad key end-to-end).
+- **M4 (gamma)**: the check-count claim mixed pass and total counts.
+  Empirically reconciled via a same-state comparison (the old 05 from
+  commit 5c7e411 vs the new 05, both against the identical live
+  stack): **169 → 185 total = +16 = +17 new checks (4 P8 passthrough
+  + 8 P9 declarations + 5 P19 records/G3) − 1 removed (the playwright
+  availability check)**; P10's 2 warn→pass conversions do not change
+  the total. The historical 170 baseline was measured at a slightly
+  different live state; the same-state comparison is authoritative.
+- **M5 (beta)**: REFERENCE's Bundle lifecycle now documents the
+  `04 --remove` granular path (and the boundary: uninstall `--bundles`
+  = both bundles per tool; 04 `--remove` = per-bundle selective);
+  INSTALLATION's inline 04 flag list now carries the new flags.
+- **LM1 (gamma)**: F3's absent-path message now counts the per-model
+  declaration checks it also skips (derived: pairs + 3 × MODEL_COUNT).
+- **F1–F9**: the stale `__pycache__` .pyc deleted; the orphaned
+  `backups/` .gitignore entry dropped; INSTALLATION's `--repo` row
+  repointed to `dump.sql`; update.sh's dump hint aligned
+  (`--clean --if-exists`); REFERENCE's restore sequence gained the
+  wait-for-healthy note + the bring-stack-back step; D3 converted to a
+  CHECKS array (completing P12's coverage); the `--purge` scope line
+  now warns when no bundle is selected; the absent skill-dir arms
+  print their state; the empty `~/.agents/skills` parent is rmdir'd.
+
+**Deferred as known (D1–D10, no gate block)**: the dead mint-failure
+branch under `set -e` (mint's own stderr fires); `update_env_var`'s
+non-atomic cross-device `mv`; proxy-down conflated with invalid-key
+(pre-existing); the transitional upgrade-path record warns (self-
+healing via 03x re-runs); hand-edit edges (spaced vars, template
+comment shuffle); G1/G3 reading all on-disk configs regardless of
+section scoping (pre-existing); `deployment_block`'s comment-banner
+slurp + dot-only escaping + block-scope `/v1/messages` co-occurrence
+(harmless against the current emitter); install-side flags silently
+ignored in remove mode; the `.bak.*` residue asymmetry vs
+uninstall `--bundles`; uninstall.sh's pre-existing shared-dir orphan
+when the `rea` binary is gone.
+
+**Verification gaps closed by the orchestrator**: gamma had no shell
+(bash -n + --dry-run + the full run were run by the orchestrator:
+clean, 184/0/1 observed); beta's static review of M1 was confirmed by
+the live round-trip (install drawio→pi, remove, verified clean).
+
 **Remaining scope note**: bootstrap/update/uninstall/install-skill +
 the SKILL.md companion review = **4c** (the next dossier); the
 usage-case matrix = 4d.

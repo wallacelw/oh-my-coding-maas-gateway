@@ -39,6 +39,13 @@ for arg in "$@"; do
     *) log_error "Unknown flag: $arg"; exit 1 ;;
   esac
 done
+# --virtual-key is the one unvalidated credential input — reject a
+# malformed key at input time rather than recording a typo into the
+# tool config and .env.
+if [ -n "$VIRTUAL_KEY" ] && [[ "$VIRTUAL_KEY" != sk-* ]]; then
+  log_error "--virtual-key must start with sk- (got: $(mask_key "$VIRTUAL_KEY"))"
+  exit 1
+fi
 
 log_step "Step 03b — Codex CLI"
 [ "$DRY_RUN" = true ] && log_warn "DRY RUN — no changes will be made"

@@ -52,6 +52,13 @@ for arg in "$@"; do
     *) log_error "Unknown flag: $arg"; exit 1 ;;
   esac
 done
+# --virtual-key is the one unvalidated credential input — reject a
+# malformed key at input time (AGENTS.md: validate at prompt time)
+# rather than recording a typo into the tool config and .env.
+if [ -n "$VIRTUAL_KEY" ] && [[ "$VIRTUAL_KEY" != sk-* ]]; then
+  log_error "--virtual-key must start with sk- (got: $(mask_key "$VIRTUAL_KEY"))"
+  exit 1
+fi
 
 # ── v1→v2 MCP migration (extracted for testability — see --selftest) ──
 # Migrates a legacy v1 opencode config's .mcp entries into the v2

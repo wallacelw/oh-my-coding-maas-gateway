@@ -231,8 +231,12 @@ egress paths:
   only already-registered bundles, never adds declined ones.
 - Health: `./scripts/05_validate.sh` section H (registrations, skills, Node
   version, TOML parse, `rea doctor`); `rea doctor --json` directly for REA.
-- Uninstall: `uninstall.sh --bundles --tool=<t>` removes bundle artifacts
-  from one tool; full uninstall runs `rea uninstall` (global) + npm cleanup.
+- Remove (per-tool, per-bundle): `./scripts/04_skills_mcps.sh --remove
+  --rea --tool=codex` — the granular lifecycle path (`--purge` adds the
+  npm globals, only when no tool still registers the bundle).
+- Uninstall (both bundles at once): `uninstall.sh --bundles --tool=<t>`
+  removes all bundle artifacts from one tool; full uninstall runs
+  `rea uninstall` (global) + npm cleanup.
   NodeSource Node is intentionally left installed (shared with tools).
 
 ## LiteLLM
@@ -1124,9 +1128,13 @@ preserve data across a `docker compose down -v`:
 
 ```bash
 docker compose exec -T db pg_dump --clean --if-exists -U llmproxy litellm > dump.sql
-# restore into a wiped volume:
+# restore into a wiped volume (wait for the db to accept connections —
+# `up -d db` returns at "running", not "healthy"; re-run the psql line
+# if it hits connection-refused):
 docker compose down && docker volume rm litellm_postgres_data && docker compose up -d db
+sleep 10
 docker compose exec -T db psql -U llmproxy -v ON_ERROR_STOP=1 litellm < dump.sql
+docker compose up -d   # bring the rest of the stack back
 ```
 
 Dumps contain spend history and key hashes — keep them owner-only

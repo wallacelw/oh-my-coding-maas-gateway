@@ -263,7 +263,8 @@ ones (used by `update.sh`).
 
 Flags: `--dry-run`, `--no-skill`, `--no-rea`, `--no-drawio`, `--yes`,
 `--refresh-only`, `--strict`, `--skip-opencode`, `--skip-codex`,
-`--skip-claude-code`, `--skip-pi`.
+`--skip-claude-code`, `--skip-pi`, `--remove [--skill] [--rea]
+[--drawio] [--tool=LIST] [--purge]`.
 
 Skill locations:
 - opencode: `~/.config/opencode/skills/<name>/SKILL.md`
@@ -297,7 +298,7 @@ account re-creates via `/user/update`. To preserve data before a
 
 ```bash
 docker compose exec -T db pg_dump --clean --if-exists -U llmproxy litellm > dump.sql
-# restore (into a wiped volume): docker compose exec -T db psql -U llmproxy litellm < dump.sql
+# restore (into a wiped volume): docker compose exec -T db psql -v ON_ERROR_STOP=1 litellm < dump.sql
 ```
 
 ---
@@ -587,7 +588,7 @@ the script automatically pulls and restarts the affected service.
 | `--tool=all` | All agent configs |
 | `--bundles` `--tool=<t\|all>` | Remove only REA/drawio bundle artifacts (MCP registrations + skills); binaries/configs intact. |
 | `--docker` | Docker containers + volumes + images |
-| `--repo` | This repo (`.env`, configs, scripts, `backups/` — copy any DB dumps you want to keep elsewhere first) |
+| `--repo` | This repo (`.env`, configs, scripts — copy any `dump.sql` DB dumps you want to keep elsewhere first) |
 | `--all` | Everything above |
 | `--dry-run` | Preview without deleting |
 | `--yes` | Skip confirmation |

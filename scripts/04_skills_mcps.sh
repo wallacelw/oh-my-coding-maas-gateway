@@ -214,7 +214,13 @@ if [ "$REMOVE_MODE" = true ]; then
   [ "$RM_SKILL" = true ]  && log_dim "  Companion skill"
   [ "$RM_REA" = true ]    && log_dim "  REA bundle (MCP registration + skill)"
   [ "$RM_DRAWIO" = true ] && log_dim "  drawio bundle (MCP registration + skill)"
-  [ "$RM_PURGE" = true ]  && log_dim "  npm globals (--purge: rea-agents, @drawio/mcp)"
+  if [ "$RM_PURGE" = true ]; then
+    if [ "$RM_REA" = true ] || [ "$RM_DRAWIO" = true ]; then
+      log_dim "  npm globals (--purge: rea-agents, @drawio/mcp)"
+    else
+      log_warn "--purge applies to bundles (--rea/--drawio) — ignored for this selection"
+    fi
+  fi
   echo ""
 
   REMOVE_FAILED=0
@@ -237,11 +243,17 @@ if [ "$REMOVE_MODE" = true ]; then
       if "mcp_verify_$tool" rea 2>/dev/null; then
         if [ "$DRY_RUN" = true ]; then
           log_dim "  [$tool] would remove REA MCP registration"
-        elif "mcp_unregister_$tool" rea 2>/dev/null; then
-          log_ok "$tool: REA MCP registration removed"
         else
-          log_error "$tool: REA MCP unregister failed"
-          REMOVE_FAILED=$((REMOVE_FAILED + 1))
+          # mcp_unregister_* always return 0 by contract (parse/write
+          # failures are swallowed) — re-verify to get a real result,
+          # mirroring install mode's post-write verification.
+          "mcp_unregister_$tool" rea 2>/dev/null || true
+          if "mcp_verify_$tool" rea 2>/dev/null; then
+            log_error "$tool: REA MCP registration still present after unregister"
+            REMOVE_FAILED=$((REMOVE_FAILED + 1))
+          else
+            log_ok "$tool: REA MCP registration removed"
+          fi
         fi
       else
         log_dim "$tool: REA MCP not registered"
@@ -255,17 +267,22 @@ if [ "$REMOVE_MODE" = true ]; then
           log_error "$tool: REA skill dir removal failed"
           REMOVE_FAILED=$((REMOVE_FAILED + 1))
         fi
+      else
+        log_dim "$tool: REA skill dir not installed"
       fi
     fi
     if [ "$RM_DRAWIO" = true ]; then
       if "mcp_verify_$tool" drawio 2>/dev/null; then
         if [ "$DRY_RUN" = true ]; then
           log_dim "  [$tool] would remove drawio MCP registration"
-        elif "mcp_unregister_$tool" drawio 2>/dev/null; then
-          log_ok "$tool: drawio MCP registration removed"
         else
-          log_error "$tool: drawio MCP unregister failed"
-          REMOVE_FAILED=$((REMOVE_FAILED + 1))
+          "mcp_unregister_$tool" drawio 2>/dev/null || true
+          if "mcp_verify_$tool" drawio 2>/dev/null; then
+            log_error "$tool: drawio MCP registration still present after unregister"
+            REMOVE_FAILED=$((REMOVE_FAILED + 1))
+          else
+            log_ok "$tool: drawio MCP registration removed"
+          fi
         fi
       else
         log_dim "$tool: drawio MCP not registered"
@@ -279,6 +296,8 @@ if [ "$REMOVE_MODE" = true ]; then
           log_error "$tool: drawio skill dir removal failed"
           REMOVE_FAILED=$((REMOVE_FAILED + 1))
         fi
+      else
+        log_dim "$tool: drawio skill dir not installed"
       fi
     fi
   done
@@ -309,6 +328,9 @@ if [ "$REMOVE_MODE" = true ]; then
     else
       rm -rf "$HOME/.agents/skills/reverse-engineer-anything"
       log_ok "shared REA skill dir removed (no tool still registers REA)"
+      # Remove the parent if it is now empty (mirrors uninstall.sh's
+      # full-uninstall cleanup; rmdir is a safe no-op when not).
+      rmdir "$HOME/.agents/skills" 2>/dev/null || true
     fi
   fi
 

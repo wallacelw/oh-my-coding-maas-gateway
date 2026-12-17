@@ -1103,22 +1103,24 @@ elif [ "$RUN_CODEX" = true ]; then
 
   echo ""
   log_info "D3. Provider configuration"
+  # The check list — single source for both paths (see B3). These are TOML
+  # greps (not jq pairs), so the runner is a grep loop; the default-model
+  # check extracts its value and stays custom.
+  D3_CHECKS=(
+    "model provider base_url points to LiteLLM proxy" 'base_url[[:space:]]*=[[:space:]]*"http://127.0.0.1:4000/v1"'
+    "env_key set to LITELLM_CODEX_API_KEY" 'env_key[[:space:]]*=[[:space:]]*"LITELLM_CODEX_API_KEY"'
+    "wire_api set to responses (HTTP SSE)" 'wire_api[[:space:]]*=[[:space:]]*"responses"'
+  )
   if [ -f "$CODEX_CONFIG" ]; then
-    if grep -q 'base_url[[:space:]]*=[[:space:]]*"http://127.0.0.1:4000/v1"' "$CODEX_CONFIG"; then
-      pass "model provider base_url points to LiteLLM proxy"
-    else
-      fail "model provider base_url not pointing to LiteLLM proxy"
-    fi
-    if grep -qE 'env_key[[:space:]]*=[[:space:]]*"LITELLM_CODEX_API_KEY"' "$CODEX_CONFIG"; then
-      pass "env_key set to LITELLM_CODEX_API_KEY"
-    else
-      fail "env_key not set to LITELLM_CODEX_API_KEY"
-    fi
-    if grep -qE 'wire_api[[:space:]]*=[[:space:]]*"responses"' "$CODEX_CONFIG"; then
-      pass "wire_api set to responses (HTTP SSE)"
-    else
-      fail "wire_api not set to responses"
-    fi
+    _d3_i=0
+    while [ "$_d3_i" -lt "${#D3_CHECKS[@]}" ]; do
+      if grep -qE "${D3_CHECKS[$((_d3_i + 1))]}" "$CODEX_CONFIG" 2>/dev/null; then
+        pass "${D3_CHECKS[$_d3_i]}"
+      else
+        fail "${D3_CHECKS[$_d3_i]}"
+      fi
+      _d3_i=$((_d3_i + 2))
+    done
     if grep -qE '^model[[:space:]]*=[[:space:]]*"[^[:space:]]+"' "$CODEX_CONFIG"; then
       CODEX_MODEL=$(sed -n 's/^model[[:space:]]*=[[:space:]]*"\([^"]*\).*/\1/p' "$CODEX_CONFIG" 2>/dev/null || true)
       pass "default model set: $CODEX_MODEL"
@@ -1127,9 +1129,9 @@ elif [ "$RUN_CODEX" = true ]; then
     fi
     check_perms_600 "Config file" "$CODEX_CONFIG"
   else
-    # NOTE: keep this count in sync with the checks above (TOML greps — not
-    # uniform jq pairs, so no derived array here; 4 checks + the perms check).
-    fail_n 5 "No Codex config file — skipping 5 provider checks"
+    # Absent config: the count derives from the same list — the grep pairs
+    # + the model check + the perms check.
+    fail_n $(( ${#D3_CHECKS[@]} / 2 + 2 )) "No Codex config file — skipping $(( ${#D3_CHECKS[@]} / 2 + 2 )) provider checks"
   fi
 
   echo ""
@@ -1319,7 +1321,11 @@ elif [ "$RUN_PI" = true ]; then
       fi
     done
   else
-    fail_n $(( ${#F3_CHECKS[@]} / 2 )) "No Pi config file — skipping $(( ${#F3_CHECKS[@]} / 2 )) provider checks"
+    # Absent config: the count derives from the same list — the provider
+    # pairs + the per-model declaration checks (3 per model, from the
+    # catalog) that also cannot run without models.json. The settings
+    # checks (F3b) still run — they need only settings.json.
+    fail_n $(( ${#F3_CHECKS[@]} / 2 + 3 * MODEL_COUNT )) "No Pi config file — skipping $(( ${#F3_CHECKS[@]} / 2 + 3 * MODEL_COUNT )) provider + declaration checks"
     PI_API_KEY=""
   fi
 
