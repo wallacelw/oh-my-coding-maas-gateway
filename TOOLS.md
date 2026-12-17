@@ -25,6 +25,13 @@ limits are shared.
 - **MaaS tool-type restriction**: only `type: "function"` tools are
   accepted; `type: "namespace"` tools are rejected (this is why Codex
   subagents are disabled).
+- **Lean by default, bundles via 04**: no tool carries MCP
+  servers or skills in its default state — `04_skills_mcps.sh` is
+  the sole installer (and, per the stage-4 fold-in, the future
+  uninstaller) for every bundle on every tool.
+- **Updates locked to the stack**: no tool self-updates or checks
+  for updates; every component updates only with the whole stack
+  via `update.sh`.
 - **Prompt-cache economics**: the provider prompt-cache serves ~90% of
   input tokens at ~19% of input price on warm traffic (cache-read
   2.6e-07 vs input 1.4e-06 per token); identical prefixes across
@@ -43,16 +50,18 @@ limits are shared.
 | Image input, deepseek sessions | inline (vision works) | inline (vision works) | inline (vision works) | inline (vision works) | inline (vision works — declared `input`) |
 | Image input, glm sessions | saved to disk + delegated to @observer | **400** (no interception without the plugin) | path-referenced (never inlined; shell analysis possible) | **400 + poisons the session** (no client-side gating — use deepseek for images) | **placeholder (no 400) + bash-tool analysis** — the best handling |
 | Prompt caching | provider cache, automatic (~90% warm reads) | provider cache, automatic | provider cache, automatic | **explicit, system-block breakpoints — works through the passthrough** (~5× cheaper warm requests) | provider cache, automatic |
-| MCP servers registered | drawio + rea | drawio + rea | none (lean — add via `04_skills_mcps.sh`) | drawio + rea (~3.2k tokens — compact) | drawio + rea (**codemode exposure — schemas not inlined, ~2.5k payload — the leanest**) |
-| Skills installed | drawio, gateway companion, reverse-engineering-anything | (same config; skill loading is opencode core) | none from this repo (lean; codex bundled skills remain, default) | drawio, gateway companion, reverse-engineering-anything | drawio, gateway companion, reverse-engineering-anything (on-demand loading) |
+| MCP servers registered | none by default — add via `04_skills_mcps.sh` (reached via Code Mode; REA ≈ 195k tokens if registered) | none by default — add via 04 | none by default — add via 04 (REA ≈ 195k tokens — measured) | none by default — add via 04 (~3.2k tokens — compact presentation) | none by default — add via 04 (**codemode exposure — schemas not inlined, ~2.5k payload — the leanest**) |
+| Skills installed | none by default — add via `04_skills_mcps.sh` | none by default — add via 04 | none by default — add via 04 (codex bundled skills remain, default) | none by default — add via 04 | none by default — add via 04 |
 | Compaction | summary-based (native N/A via LiteLLM) | summary-based | local (remote compaction unsupported for MaaS) | Claude Code auto-compact (`context_management` beta) | built in, default on |
 | Background / task tools | `task_status` / `task_cancel` / `task_reply` / `task_report` (slim, native mode) | opencode native background | unified exec, background terminals | background tasks (haiku alias) | codemode (built-in extension) |
 | Sandbox | permissions config | permissions config | bubblewrap (`read-only` / `workspace-write` / `danger-full-access`) + approval policies | permission prompts + bash controls | permission gates (`tool_call`/`tool_result`) |
-| Update behavior | notify (never auto-installs); slim toast (never installs) | notify | npm install + startup check | `DISABLE_AUTOUPDATER=1` — deliberate updates only | `pi update` (self/extensions/model catalogs) |
+| Update behavior | **locked** — `update: "disable"`; slim `autoUpdate: false` | **locked** — `update: "disable"` | **locked** — `check_for_update_on_startup = false` | **locked** — `DISABLE_AUTOUPDATER=1` | **locked** — manual `pi update` only |
+| All locked: updates only with the whole stack via `update.sh` |||||
 
 ## opencode + slim plugin (the primary tool)
 
 `opencode` 2.5.1 with `oh-my-opencode-slim` 3.0.9 — the full setup.
+Updates locked: `update: "disable"`, slim `autoUpdate: false`.
 
 ### Capabilities
 
@@ -71,9 +80,10 @@ limits are shared.
   explorer/oracle/designer/councillors can reach @observer.
 - **Task tools** (native background mode): exact-ID `task_status`,
   `task_cancel`, `task_reply`, `task_report`.
-- **MCP**: drawio + rea registered; reached via Code Mode (`execute`).
+- **MCP + skills**: none by default — install via `04_skills_mcps.sh`
+  (MCP reached via Code Mode (`execute`); REA ≈ 195k tokens if
+  registered).
 - **Web search**: tinyfish, zero-key.
-- Skills: drawio, gateway companion, reverse-engineering-anything.
 
 ### Limitations
 
@@ -147,9 +157,10 @@ is uninstalled).
   `danger-full-access`) with approval policies — the strictest sandbox
   story of the five.
 - Local summary compaction (auto at ~90% of the context window).
-- MCP support (per-tool optional — none registered in the lean install;
+- MCP support (per-tool optional — none registered by default;
   add via `04_skills_mcps.sh`).
-- Codex's own bundled skills remain (default on).
+- Codex's own bundled skills remain (default on). Updates locked:
+  `check_for_update_on_startup = false`.
 
 ### Limitations
 
@@ -193,9 +204,9 @@ updates via `update.sh` / `claude update`).
   input on the ~23k-token prefix.
 - **Signed thinking blocks** (officially documented on MaaS's
   anthropic endpoint; `thinking` with budget accepted).
-- MCP: drawio + rea — measured **~3.2k tokens/request** (compact
+- MCP + skills: none by default — install via `04_skills_mcps.sh`
+  (measured **~3.2k tokens/request** when registered — compact
   presentation; vs ~195k for the same REA in codex).
-- Skills: drawio, gateway companion, reverse-engineering-anything.
 - Model picker via gateway discovery (`claude-*` IDs) +
   `modelOverrides` anchors (`claude-sonnet-5-5[1m]` → glm,
   `claude-haiku-4-5[1m]` → deepseek) — the only capability anchors
@@ -245,10 +256,12 @@ extensible agent harness.
   TUI-only warning) — and the agentic model can still analyze the
   file via its bash tool (verified: glm decoded a PNG's dominant
   colors with PIL).
-- **MCP via codemode exposure**: drawio + rea registered but their
-  schemas are **not inlined** — the leanest payload of all five
-  tools (~2.5k tokens); tools are reached through codemode scripts.
-- Compaction built in (default on); skills loaded on demand.
+- **MCP via codemode exposure**: none registered by default —
+  install via `04_skills_mcps.sh`; when registered, schemas are
+  **not inlined** (the leanest payload of all five tools, ~2.5k
+  tokens; tools reached through codemode scripts).
+- Compaction built in (default on). Updates locked: manual
+  `pi update` only.
 - Per-model capability declarations (`input`, `reasoning`) are
   generated by `03d` from the gateway catalog's `VISION_MODELS` /
   `REASONING_MODELS` lists.

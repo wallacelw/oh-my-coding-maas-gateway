@@ -200,5 +200,6 @@
     "loopStyle": "classic",
     "speed": 1,
     "debug": false
-  }
+  },
+  "autoUpdate": false
 }

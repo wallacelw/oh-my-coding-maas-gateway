@@ -111,5 +111,6 @@
   ],
   "experimental": {
     "subagent_depth": 2
-  }
+  },
+  "update": "disable"
 }

@@ -176,12 +176,13 @@ supports it.
 ## Agent Tool Bundles
 
 `04_skills_mcps.sh` installs two optional bundles (soft-fail) alongside
-the companion skill into coding agents. **Bundles are per-tool optional**
-(user directive 2026-12-15): a tool with no registration is a deliberate
-lean install, not an error — the validator (05, section H) verifies each
-registered tool and passes cleanly-absent tools. Tool installs (03a–03d)
-stay lean; bundles are added on demand via 04 (per-tool uninstall arrives
-with the stage-4 04 rework). Versions are pinned in `helpers/versions.sh`
+the companion skill into coding agents. **The default state of every
+tool is NO bundles** (user directive 2026-12-16): no MCP servers, no
+skills — `04_skills_mcps.sh` is the sole installer, and the validator
+(05, section H) verifies each registered tool while passing
+cleanly-absent ones. Tool installs (03a–03d) stay lean; bundles are
+added on demand via 04 (per-tool uninstall arrives with the stage-4 04
+rework). Versions are pinned in `helpers/versions.sh`
 (`REA_AGENTS_VERSION`, `DRAWIO_MCP_VERSION`, `NODE_MCP_MIN_VERSION`).
 
 | Bundle | MCP server | Skill | What it does |
@@ -654,13 +655,16 @@ agent→model mappings. opencode v2's built-in language servers are enabled
 with `lsp: true` (set explicitly in the template — the schema: "Enable
 built-in language servers or configure server overrides"; the slim
 installer also enables it, so the explicit key ends the per-install
-config rewrite); MCP servers live under `mcp.servers`.
+config rewrite); MCP servers live under `mcp.servers`. Updates are
+locked: `update: "disable"` (opencode) and `autoUpdate: false`
+(slim) — components update only with the whole stack via
+`update.sh`.
 
 ### Config Files
 
 | File | Purpose |
 |------|---------|
-| `~/.config/opencode/opencode.json` | Provider config (LiteLLM + Huawei-MaaS direct), API key, MCP servers (`.mcp.servers` — REA, drawio), `agents.<id>.disabled`, ordered `permissions` array, `websearch.provider` |
+| `~/.config/opencode/opencode.json` | Provider config (LiteLLM + Huawei-MaaS direct), API key, MCP servers (`.mcp.servers` — when installed via `04_skills_mcps.sh`), `agents.<id>.disabled`, ordered `permissions` array, `websearch.provider` |
 | `~/.config/opencode/oh-my-opencode-slim.json` | Plugin config: presets, agents, council |
 
 The `LiteLLM` provider uses `@ai-sdk/openai-compatible` with
@@ -827,6 +831,8 @@ Why a custom provider:
   clarity.
 - The `env_key` field lets Codex CLI read the API key from `~/.codex/.env`
   automatically (via dotenvy), no shell exports needed.
+- Updates are locked: `check_for_update_on_startup = false` — codex
+  updates only with the whole stack via `update.sh`.
 
 ### Subagent Policy
 
@@ -910,7 +916,7 @@ judge by `cache_read_input_tokens`).
 | File | Purpose |
 |------|---------|
 | `~/.claude/settings.json` | Runtime config: env vars, modelOverrides/modelPicker (chmod 600) |
-| `~/.claude.json` | IDE integration settings (`autoInstallIdeExtension: false`), MCP servers (`.mcpServers` — REA, drawio) |
+| `~/.claude.json` | IDE integration settings (`autoInstallIdeExtension: false`), MCP servers (`.mcpServers` — when installed via `04_skills_mcps.sh`) |
 
 Claude Code reads `settings.json` automatically on startup — no `source` or
 `export` needed. Run with `--bare` flag to skip keychain/OAuth checks:
@@ -1015,7 +1021,7 @@ forwards to Huawei MaaS using the `huawei_maas/` provider prefix.
 | File | Purpose |
 |------|---------|
 | `~/.pi/agent/models.json` | Provider config: LiteLLM baseUrl, apiKey, model list (chmod 600) |
-| `~/.pi/agent/mcp.json` | MCP servers (`.mcpServers` — REA, drawio), written by `04_skills_mcps.sh` and REA setup |
+| `~/.pi/agent/mcp.json` | MCP servers (`.mcpServers` — when installed via `04_skills_mcps.sh` and REA setup) |
 
 ### Model Selection
 
@@ -1054,6 +1060,8 @@ dominant colors with PIL).
 
 ### Prerequisites
 
+- Updates are locked: pi is manual-only (`pi update`) — components
+  update only with the whole stack via `update.sh`.
 - `node` ≥22.23.4 + `npm` — the primary install path (`npm install -g
   @earendil-works/pi-coding-agent`; NodeSource-installed when missing)
 - `curl` — LiteLLM health check and the fallback pi.dev installer download

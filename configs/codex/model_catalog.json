@@ -12,6 +12,10 @@
         {
           "effort": "low",
           "description": "Low"
+        },
+        {
+          "effort": "max",
+          "description": "Deepest reasoning"
         }
       ],
       "shell_type": "unified_exec",
