@@ -1,9 +1,11 @@
 # Stage 4b — Numbered scripts line-by-line review (dossier)
 
-Status: **FOR REVIEW** — gate 4b
+Status: **FOR REVIEW (rev 2 — user adjustments 2026-12-18)** — gate 4b
 Built: 2026-12-18 · branch `opencode-v2` @ `10727fd` (VERSION 2.4.0)
 Scope: `scripts/01–07` + `03a–03d` (4,816 lines, all read line-by-line) +
-the nine accumulated fold-ins from the plan.
+the nine accumulated fold-ins from the plan + **the user adjustments:
+remove 07, remove 06, restructure .env** (decisions 2026-12-18: remove
+entirely ×2; keys in .env).
 
 ## Evidence base
 
@@ -240,17 +242,81 @@ the bookkeeping structural. Moderate refactor of B3/B4/D3/E3/F3.
   moderation) — stays a warn.
 - B5's auth'd-fetch comment (the 401-clobber trap) — keep.
 
-## 9. 06_backup.sh (174 lines) — [KEEP] everything
+## 9. 06_backup.sh (174 lines) — **REMOVED per user decision** (P18)
 
-Clean: the dump sanity check (header grep), 600/700 perms, the
-ON_ERROR_STOP restore with the EXIT-trap restart guarantee, the
-10#-base prune, the empty-`--restore` guard. No changes.
+Reviewed line-by-line before the decision (clean code: the dump sanity
+check, 600/700 perms, the ON_ERROR_STOP restore with the EXIT-trap
+restart guarantee, the 10#-base prune). **Removed for leanness**:
+the only irreplaceable content is the virtual keys (re-mint in
+seconds via a 03x re-run) — spend history is already 30d-bounded by
+design (`maximum_spend_logs_retention_period: 30d`, the 1d review),
+and the admin account re-creates via `/user/update`. The DB is
+reproducible state. P19 (keys in .env) further reduces the loss
+surface: keys survive DB loss in the .env record.
 
-## 10. 07_dashboard_shots.sh (182 lines) — [KEEP] everything
+**[PROPOSE-18]** Remove `scripts/06_backup.sh` + every reference:
+- `update.sh:262` — the postgres-major-upgrade status line ("use
+  06_backup.sh restore procedure") → reword to the manual path
+- README:125–127, INSTALLATION:55+68+279, REFERENCE:126+1115+1123–1143
+- SKILL.md:61 + 365 (the 4c SKILL review handles the content)
+- AGENTS.md:351 (structure line: "numbered steps 01-07" → "01-05")
+- Docs gain a manual preserve-before-reset one-liner:
+  `docker compose exec -T db pg_dump -U llmproxy litellm > dump.sql`
 
-Clean: the capability-gathering dry-run, the fail-with-fix normal
-mode, the env-only password passing, the tilde expansion + empty-out
-guards. No changes.
+## 10. 07_dashboard_shots.sh (182 lines) — **REMOVED per user decision** (P17)
+
+Reviewed line-by-line before the decision (clean code: the capability
+dry-run, fail-with-fix normal mode, env-only password passing).
+**Removed**: dashboard validation is done by the user directly in
+Grafana — the Playwright capture pipeline is unused machinery.
+
+**[PROPOSE-17]** Remove `scripts/07_dashboard_shots.sh` +
+`scripts/helpers/grafana_shots.py` + every reference:
+- 05's C4 playwright-availability check (1007–1011) — it only
+  advertises 07; the C4 section keeps its reachability/dashboard/
+  datasource/panel checks
+- INSTALLATION:56+68+75+293, REFERENCE:24 (the GRAFANA_ADMIN_PASSWORD
+  consumers row drops 07)+127+137+584
+- SKILL.md:62 + the "Visual dashboard verification" section (285–292)
+- AGENTS.md:351 (with P18)
+- The 2b/2c dossiers' historical usage stays (docs/review is archival)
+
+## 11. The .env restructure (P19 — user directive 2026-12-18)
+
+**Goal**: one organized credential record — every login and secret for
+every component in a single structured file. Current state: sections
+exist but the tool keys are explicitly excluded (a note points at the
+tool configs), and there is no unified "who holds what" view.
+
+**[PROPOSE-19]** The new structure (`.env.template` + `01_env.sh`):
+
+```
+# ══ LiteLLM Gateway ══     LITELLM_MASTER_KEY, LITELLM_SALT_KEY,
+#                           LITELLM_UI_USERNAME, LITELLM_UI_PASSWORD
+# ══ PostgreSQL ══          DB_PASSWORD
+# ══ Grafana ══             GRAFANA_ADMIN_PASSWORD
+# ══ Prometheus ══           PROMETHEUS_RETENTION
+# ══ Huawei MaaS ══         HUAWEI_MAAS_API_KEY + both endpoint bases
+# ══ Coding Tools ══        OPENCODE_VIRTUAL_KEY, CODEX_VIRTUAL_KEY,
+#                           CLAUDE_CODE_VIRTUAL_KEY, PI_VIRTUAL_KEY
+# ══ Network ══             BIND_ADDRESS
+```
+
+- **Keys in .env** (user decision): the four virtual keys live in
+  .env. 03a–03d write them after minting (a small `update_env_var`
+  helper in keys.sh: replace-or-append `VAR="value"`, preserving
+  everything else, 600 enforced); the reuse chain becomes **.env
+  first → tool config fallback (backward compat) → mint**.
+- `01_env.sh`: the four vars join the preserve list + the heredoc
+  (empty-string defaults in the template; preserved from an existing
+  .env like the UI credentials; the unknown-vars grep excludes them).
+  01 never generates them — 03x owns minting.
+- 05 gains a consistency check per installed tool: the .env key
+  matches the tool config key (4 checks; catches a stale .env record
+  after a re-mint). The per-tool sections assert their .env var is
+  set (only when the tool is installed — composes with P11).
+- `docker-compose.yml` is untouched (env_file ignores unused vars).
+- REFERENCE's Key Contract table gains the four rows.
 
 ## Proposed changes — summary
 
@@ -263,30 +329,42 @@ guards. No changes.
 | P8 | 05 | claude-* passthrough drift checks (4) | low |
 | P9 | 05 | pi declaration asserts (~6) | low |
 | P10 | 05 | H2/H3/H7 absent → pass-with-note | low |
-| P11 | 05 | auto-skip absent-tool sections | medium (+Q2) |
+| P11 | 05 | auto-skip absent-tool sections (note+skip — Q2 resolved) | medium |
 | P12 | 05 | derived check counts (CHECKS arrays) | medium |
 | P13 | common+02+03a+03c+05 | `file_perms` promotion, 5 sites | low |
 | P14 | 03b+03d | perm-fix-on-unchanged (4 sites) | low |
 | P16 | 04 | header: lean-all wording | doc |
+| P17 | 07+05+docs | **remove 07_dashboard_shots + grafana_shots.py + refs** | removal, low risk |
+| P18 | 06+update+docs | **remove 06_backup + refs + manual pg_dump one-liner** | removal, low risk |
+| P19 | .env.template+01+03a-d+05+REFERENCE | **the .env restructure — keys in .env** | medium |
 
-**Questions for the gate:**
-- **Q1** — 04's menu default under lean-all: keep all-3 (explicit run =
-  opt-in; recommended) or companion-only?
-- **Q2** — P11's absent-tool skip: note+skip (recommended) or warn+skip
-  (your original phrasing)?
+**Resolved questions** (user decisions 2026-12-18): Q1 menu default =
+keep all-3 (explicit run = opt-in) · Q2 = note+skip · 06/07 = remove
+entirely · .env = keys in .env.
+
+**Remaining scope note**: bootstrap/update/uninstall/install-skill +
+the SKILL.md companion review = **4c** (the next dossier); the
+usage-case matrix = 4d.
 
 ## Validation plan (after approval)
 
 1. `bash -n` all touched scripts; `03a --selftest` passes its fixtures.
-2. Full `./scripts/05_validate.sh` — expected new baseline **169/0/1**
-   (P10 applied; +4 P8 checks, +~6 P9 checks → total ~180; the exact
-   number reported and recorded as the new bookkeeping baseline).
+2. Full `./scripts/05_validate.sh` — expected new baseline: P10 removes
+   2 permanent warns; P8 adds 4 checks, P9 ~6, P19 ~8 (4 consistency +
+   4 per-tool .env presence); the exact count reported and recorded as
+   the new bookkeeping baseline.
 3. P5 live round-trip: `04 --remove --drawio --tool=pi --yes` on a
    throwaway registration (install drawio for pi via 04, remove it,
    verify mcp.json clean + skill dir gone), then re-install to restore.
 4. P7/P8 verified against the live config (all 4 passthrough checks
    pass; off-peak checks still pass via block-scoping).
-5. P11 spot-check: `--skip-codex`-equivalent auto-skip on a PATH-
-   shadowed tool (simulated) → section skipped, exit 0.
-6. Docs sync: INSTALLATION/REFERENCE/SKILL rows for the 04 --remove
-   mode + the new validator semantics.
+5. P11 spot-check: a PATH-shadowed (simulated absent) tool → section
+   skipped with note, exit 0.
+6. P17/P18: no orphan references (`grep -rn "06_backup\|07_dashboard\|
+   grafana_shots"` → only docs/review historical hits); the manual
+   pg_dump one-liner present in the recovery docs.
+7. P19 live: re-run 03a → the minted/reused key lands in .env; a
+   second run reuses from .env (log line proves the source); 05's
+   consistency checks pass.
+8. Docs sync: INSTALLATION/REFERENCE/SKILL rows for the removals, the
+   04 --remove mode, the .env structure, the new validator semantics.
