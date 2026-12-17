@@ -175,18 +175,20 @@ supports it.
 
 ## Agent Tool Bundles
 
-`04_skills_mcps.sh` installs two optional bundles (soft-fail) alongside
-the companion skill into coding agents. **The default state of every
-tool is NO bundles** (user directive 2026-12-16): no MCP servers, no
-skills — `04_skills_mcps.sh` is the sole installer, and the validator
+`04_skills_mcps.sh` installs the **additional** bundles (soft-fail):
+the companion skill, REA, and drawio. **No tool carries external
+bundles by default** (user directive 2026-12-16) — 04 is the sole
+installer for additional skills and MCP servers, and the validator
 (05, section H) verifies each registered tool while passing
-cleanly-absent ones. Tool installs (03a–03d) stay lean; bundles are
-added on demand via 04 (per-tool uninstall arrives with the stage-4 04
-rework). One documented carve-out: slim's **explorer agent keeps its
-plugin-default MCPs `[context7, gh_grep]`** (docs + GitHub search) —
-these are plugin-internal tools, not external registrations, and the
-template deliberately omits `mcps` so the plugin default applies
-(user decision 2026-12-18). Versions are pinned in `helpers/versions.sh`
+cleanly-absent ones. A component's **own bundled defaults are part of
+that component and remain** (user clarification 2026-12-18): slim
+ships ~11 skills (ai-estimates, clonedeps, codemap, deanchor,
+deepwork, oh-my-opencode-slim, reflect, simplify, step-back,
+verification-planning, worktrees — advertised via `autoinvoke_skills`
+unset) plus the explorer agent's plugin-default MCPs
+`[context7, gh_grep]`; Codex ships its own bundled skills. Tool
+installs (03a–03d) stay lean; external bundles are added on demand via
+04 (per-tool uninstall arrives with the stage-4 04 rework). Versions are pinned in `helpers/versions.sh`
 (`REA_AGENTS_VERSION`, `DRAWIO_MCP_VERSION`, `NODE_MCP_MIN_VERSION`).
 
 | Bundle | MCP server | Skill | What it does |

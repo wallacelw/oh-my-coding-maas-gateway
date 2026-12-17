@@ -54,7 +54,7 @@ measurement, or official documentation.
 | Images, glm sessions | saved + delegated to @observer | **400** | path-referenced + shell analysis | **400 + poisons the session** | **placeholder + bash analysis** |
 | Prompt caching | automatic | automatic | automatic | **explicit — ~5× cheaper warm** | automatic |
 | First-request payload | ~7k | — (unmeasured; no slim layer) | ~3k | ~23k | **~2.5k** |
-| MCP & skills | none (via 04) | none (via 04) | none (via 04) | none (via 04) | none (via 04) |
+| MCP & skills | plugin defaults (11 bundled skills + explorer MCPs); external via 04 | none (external via 04) | codex bundled skills (default); external via 04 | none (external via 04) | none (external via 04) |
 | Compaction | summary | summary | local | auto-compact | built in |
 | Background / task tools | slim task tools | native background | unified exec | background tasks (haiku alias) | codemode |
 | Sandbox | permissions config | permissions config | bubblewrap + approvals | prompts + bash controls | permission gates |
@@ -72,7 +72,7 @@ measurement, or official documentation.
 | Web search | **Yes** — tinyfish, zero-key |
 | Image handling | deepseek: inline. glm: pasted images saved to `.opencode/images/<session>/` and delegated to @observer (deepseek) — no 400 |
 | Prompt caching | Provider cache, automatic; warming off (deliberate — active traffic keeps it warm) |
-| MCP & skills | None by default (via 04); MCP reached via Code Mode (`execute`); REA ≈ 195k tokens if registered |
+| MCP & skills | **Plugin defaults** (present without 04): ~11 bundled skills — ai-estimates, clonedeps, codemap, deanchor, deepwork, oh-my-opencode-slim, reflect, simplify, step-back, verification-planning, worktrees (advertised via `autoinvoke_skills` unset = all) — plus the explorer agent's MCPs `[context7, gh_grep]`. **External bundles** (companion skill, REA, drawio): none by default — via 04; MCP reached via Code Mode (`execute`); REA ≈ 195k tokens if registered |
 | Compaction | Summary-based (native N/A via LiteLLM) |
 | Sandbox | Permissions config |
 | Updates | Locked — `update: "disable"`; slim `autoUpdate: false` |
@@ -106,7 +106,7 @@ The same `opencode` binary without the slim plugin.
 | Web search | **Yes** — tinyfish (config-level, not plugin-level) |
 | Image handling | deepseek: inline. glm: **400** — the save-and-delegate interception is plugin code; the `modalities` declaration makes the capability report honest, but only the plugin acts on it |
 | Prompt caching | Provider cache, automatic |
-| MCP & skills | None by default (via 04) |
+| MCP & skills | None — no plugin, so no bundled skills; external bundles via 04 |
 | Compaction | Summary-based |
 | Sandbox | Permissions config |
 | Updates | Locked — `update: "disable"` |
@@ -127,7 +127,7 @@ everything the plugin adds is absent.
 | Web search | **No** — an OpenAI first-party backend service |
 | Image handling | deepseek: inline. glm: **path-referenced** (catalog `input_modalities` — never inlined, no 400 possible), `view_image` gated, and the model can analyze image files via shell (verified: decoded a PNG pixel with python) |
 | Prompt caching | Provider cache, automatic |
-| MCP & skills | None by default (via 04); Codex's own bundled skills remain (default). REA ≈ 195k tokens if registered (measured — why the install is lean) |
+| MCP & skills | **Component defaults** (present without 04): Codex's own bundled skills. **External bundles** (companion skill, REA, drawio): none by default — via 04; REA ≈ 195k tokens if registered (measured — why the install is lean) |
 | Compaction | Local summary (remote unsupported for MaaS), auto at ~90% of the context window |
 | Sandbox | Bubblewrap (`read-only` / `workspace-write` / `danger-full-access`) + approval policies — the strictest of the five |
 | Updates | Locked — `check_for_update_on_startup = false` |
@@ -153,7 +153,7 @@ with explicit prompt caching.
 | Web search | **No** — Anthropic server-side only; `WebFetch` works for known URLs |
 | Image handling | deepseek: inline. glm: **400 + poisons later turns** — no per-model declaration (unlike opencode/codex/pi), and the refused image breaks subsequent requests until `/rewind` or `/clear`. Image work goes to deepseek |
 | Prompt caching | **Explicit — works** (verified end-to-end): system-block `cache_control` breakpoints survive the passthrough; MaaS honors them (≥ ~2,048-token prefixes); warm requests **~5× cheaper** ($0.006 vs $0.030 on the ~23k prefix) |
-| MCP & skills | None by default (via 04); ~3.2k tokens when registered (compact presentation — vs ~195k for the same REA in codex) |
+| MCP & skills | No component-bundled set; external bundles (companion skill, REA, drawio) none by default — via 04; ~3.2k tokens when registered (compact presentation — vs ~195k for the same REA in codex) |
 | Compaction | Auto-compact (`context_management` beta) |
 | Sandbox | Permission prompts + bash controls |
 | Updates | Locked — `DISABLE_AUTOUPDATER=1` |
@@ -182,7 +182,7 @@ harness: the leanest payloads and the best image handling.
 | Web search | **None built in** — the `pi-web-access` extension + provider keys would be required |
 | Image handling | deepseek: inline (declared `input`). glm: **placeholder, no 400** (TUI-only warning) — and the model can still analyze the file via bash (verified: glm decoded a PNG's dominant colors with PIL) — **the best of the five** |
 | Prompt caching | Provider cache, automatic |
-| MCP & skills | None by default (via 04); codemode exposure — schemas **not inlined** (~2.5k payload, the leanest; tools reached through codemode scripts) |
+| MCP & skills | No component-bundled set; external bundles none by default — via 04; codemode exposure — schemas **not inlined** (~2.5k payload, the leanest; tools reached through codemode scripts) |
 | Compaction | Built in, default on |
 | Sandbox | Permission gates (`tool_call`/`tool_result`) |
 | Updates | Locked — manual `pi update` only |
