@@ -1,7 +1,7 @@
 # Stage 4b — Numbered scripts line-by-line review (dossier)
 
-Status: **FOR REVIEW (rev 2 — user adjustments 2026-12-18)** — gate 4b
-Built: 2026-12-18 · branch `opencode-v2` @ `10727fd` (VERSION 2.4.0)
+Status: **CLOSED — gate approved 2026-12-18** (after the oracle + council passes)
+Built: 2026-12-18 · branch `opencode-v2` @ `5c7e411` (dossier) → `79ea2ff` (implementation) → `3d692d6` (council fixes)
 Scope: `scripts/01–07` + `03a–03d` (4,816 lines, all read line-by-line) +
 the nine accumulated fold-ins from the plan + **the user adjustments:
 remove 07, remove 06, restructure .env** (decisions 2026-12-18: remove
