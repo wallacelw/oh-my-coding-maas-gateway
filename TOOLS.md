@@ -26,13 +26,14 @@ measurement, or official documentation.
 - **MaaS tool-type restriction**: only `type: "function"` tools are
   accepted; `type: "namespace"` tools are rejected (why Codex
   subagents are disabled).
-- **Lean by default, bundles via 04**: no tool carries MCP servers or
-  skills in its default state — `04_skills_mcps.sh` is the sole
-  installer (per-tool uninstall arrives with the stage-4 04 rework).
-  One documented carve-out: slim's explorer agent keeps its
-  plugin-default MCPs `[context7, gh_grep]` (plugin-internal
-  docs/GitHub-search tools, not external registrations — user
-  decision).
+- **External bundles via 04 only**: no tool carries external MCP
+  servers or additional skills in its default state —
+  `04_skills_mcps.sh` is the sole installer for the additional
+  bundles (the companion skill, REA, drawio; per-tool uninstall
+  arrives with the stage-4 04 rework). A component's **own bundled
+  defaults are part of that component and remain**: slim ships ~11
+  skills and the explorer agent's plugin-default MCPs
+  `[context7, gh_grep]`; Codex ships its own bundled skills.
 - **Updates locked to the stack**: no tool self-updates or checks for
   updates; every component updates only with the whole stack via
   `update.sh`.
