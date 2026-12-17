@@ -15,7 +15,8 @@ umask 077  # written configs hold API keys — deny group/world access
 #                models.json pointing to the LiteLLM proxy with all available
 #                models.
 # Inputs:        .env (LITELLM_MASTER_KEY, HUAWEI_MAAS_API_KEY), --virtual-key, --dry-run
-# Outputs:       ~/.pi/agent/models.json
+# Outputs:       ~/.pi/agent/models.json, ~/.pi/agent/settings.json
+#                (defaultModel + defaultThinkingLevel — deployment keys)
 # Standalone:    yes — ./scripts/03d_pi.sh
 # ──────────────────────────────────────────────────────────────────────────────
 
@@ -259,6 +260,16 @@ for model_entry in "${MODELS[@]}"; do
   for r in "${REASONING_MODELS[@]}"; do [ "$r" = "$model_name" ] && is_reasoning=true && break; done
   if [ "$is_vision" = true ]; then INPUT_JSON='["text", "image"]'; else INPUT_JSON='["text"]'; fi
 
+  # Cost block (pi schema: USD per MILLION tokens — the catalog carries
+  # per-token costs, so multiply by 1e6). cacheWrite 0: MaaS bills cache
+  # writes as ordinary input (1a-verified), no separate write rate.
+  # Time-based off-peak pricing is not expressible in pi's schema
+  # (its `tiers` are request-size-based) — peak rates are used.
+  COST_JSON=$(jq -nc --argjson in "$input_cost" \
+                    --argjson out "$output_cost" \
+                    --argjson cr "$cache_read_cost" \
+    '{input: ($in * 1000000), output: ($out * 1000000), cacheRead: ($cr * 1000000), cacheWrite: 0}')
+
   # Use max_input as contextWindow (total context). The catalog's max_tokens
   # field is the max OUTPUT per LiteLLM cost-map semantics — NOT the context.
   MODELS_JSON=$(echo "$MODELS_JSON" | jq --arg id "$model_name" \
@@ -267,7 +278,8 @@ for model_entry in "${MODELS[@]}"; do
                                     --argjson mt "$max_output" \
                                     --argjson input "$INPUT_JSON" \
                                     --argjson reasoning "$is_reasoning" \
-    '. + [{"id": $id, "name": $name, "contextWindow": $cw, "maxTokens": $mt, "input": $input, "reasoning": $reasoning}]')
+                                    --argjson cost "$COST_JSON" \
+    '. + [{"id": $id, "name": $name, "contextWindow": $cw, "maxTokens": $mt, "input": $input, "reasoning": $reasoning, "cost": $cost}]')
 done
 
 # Build the full config
@@ -314,6 +326,35 @@ else
   echo "$NEW_CONFIG" > "$PI_CONFIG"
   chmod 600 "$PI_CONFIG"
   log_ok "Written: $PI_CONFIG"
+fi
+
+# ── 6. Write settings.json (deployment-correctness keys) ──
+# Pi's default thinking level is "medium" — which MaaS rejects for glm
+# ("reasoning_effort must be [low, high, max]") → 400 on every request.
+# The deployment default is "high" (enhanced — a deliberate, documented
+# deviation from MaaS's max default; see REFERENCE). defaultModel must
+# be a real models.json id. Both keys are deployment-managed; all other
+# user settings (theme, etc.) are preserved.
+PI_SETTINGS="$PI_DIR/settings.json"
+log_info "Writing pi settings (defaultModel + defaultThinkingLevel)..."
+if [ -f "$PI_SETTINGS" ] && jq -e . "$PI_SETTINGS" >/dev/null 2>&1; then
+  MERGED_SETTINGS=$(jq '.defaultModel = "glm-5.3" | .defaultThinkingLevel = "high"' "$PI_SETTINGS" 2>/dev/null) || MERGED_SETTINGS=""
+  if [ -n "$MERGED_SETTINGS" ] && echo "$MERGED_SETTINGS" | jq -e . >/dev/null 2>&1; then
+    if [ "$MERGED_SETTINGS" = "$(cat "$PI_SETTINGS")" ]; then
+      log_info "settings.json unchanged — skipping write"
+    else
+      backup_with_prune "$PI_SETTINGS" >/dev/null
+      echo "$MERGED_SETTINGS" > "$PI_SETTINGS"
+      chmod 600 "$PI_SETTINGS"
+      log_ok "Updated: $PI_SETTINGS (backup saved)"
+    fi
+  else
+    log_warn "Existing settings.json is invalid JSON — leaving untouched (fix manually)"
+  fi
+else
+  printf '{\n  "defaultProvider": "LiteLLM",\n  "defaultModel": "glm-5.3",\n  "defaultThinkingLevel": "high"\n}\n' > "$PI_SETTINGS"
+  chmod 600 "$PI_SETTINGS"
+  log_ok "Written: $PI_SETTINGS"
 fi
 
 echo ""

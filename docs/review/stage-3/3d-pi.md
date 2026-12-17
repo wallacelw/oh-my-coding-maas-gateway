@@ -155,3 +155,55 @@ field). Verified: smoke ok.
   as codex's glm; the best image handling of the four tools)
 - Thinking control: the `:high` suffix accepted ✓
 - 03d idempotent ✓; full validation **180/0/2 out of 182** ✓
+
+## 6. Council review of the whole stage (2026-12-17/18)
+
+The owner directed a council review of every tool implementation and
+the MaaS capabilities against the official documentation, with doubts
+consolidated for owner validation. Three seats (gateway/MaaS;
+opencode+slim+codex; claude+pi) + synthesis; the seats' websearch was
+429-rate-limited, so the orchestrator's direct fetches (both MaaS
+model-call pages, the Claude Code config docs, the codex reference,
+and post-review the pi.dev schemas) discharged the doc-verification.
+
+**Findings and resolutions:**
+
+- **HIGH (beta-D1, fixed)**: the codex update lock was silently not
+  enforced — `check_for_update_on_startup = false` sat after the
+  `[model_providers]` header (TOML parsed it as a provider key; the
+  exact trap the 3b dossier documented). Moved to the root section;
+  live config regenerated and verified.
+- **The official effort mapping (fixed everywhere)**: model-call-021
+  confirms glm `low`=lightweight / `high`=enhanced / `max`=deep,
+  **default max** — identical on both endpoints; the 1a-era
+  "low=enhanced, high=deep" was wrong. The stale two-level text
+  synced (codex template, REFERENCE, TOOLS.md).
+- **Owner decisions (2026-12-18, all approved)**:
+  1. **Effort default: keep `high`** (= enhanced) as the deliberate,
+     documented deviation from MaaS's `max` default (deeper thinking
+     spends more reasoning tokens) — noted in REFERENCE/TOOLS.
+  2. **gamma-P1 fixed**: `03d` now writes/merges `settings.json`
+     (`defaultModel: glm-5.3` + `defaultThinkingLevel: high`) — a
+     fresh install no longer 400s on every glm request; idempotent,
+     user keys preserved.
+  3. **beta-Q6: keep the explorer plugin-default MCPs**
+     `[context7, gh_grep]` — documented as the lean-all carve-out
+     (plugin-internal tools, not external registrations).
+  4. **gamma-P2 fixed + the pi schema pass**: the pi.dev 1.10.0
+     schemas fetched (closing D5/D6/D8 — the models/settings shapes
+     verified, `cost` in **USD per million tokens**); `03d` now emits
+     the `cost` block per model (glm 1.4/4.4/0.26/0; deepseek
+     0.3/1.2/0.006/0 — cacheWrite 0 because MaaS bills writes as
+     ordinary input; time-based off-peak is not expressible in pi's
+     schema, peak rates used).
+- **Resolved doubts**: `cache_control_ttl` is a real 1.113.2
+  model_info field (installed-source verified); chat-completions on
+  the claude-* deployments 404s cleanly (documented — the
+  supported_endpoints entry is opt-in-shape only); deepseek's
+  anthropic effort set is none/low/high/max (high or max = deep);
+  ap-southeast-1 = CN-Hong Kong (documented); the "~2,048" cache
+  minimum stays approximate (bracketed 2,021-fail / 3,268-success);
+  the `wire_api` "only supported value" comment is correct per the
+  current codex reference.
+- **Folded into 4b**: validator asserts for the pi declarations
+  (input/reasoning per model, the settings keys).

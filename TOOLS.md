@@ -29,7 +29,10 @@ limits are shared.
 - **Lean by default, bundles via 04**: no tool carries MCP
   servers or skills in its default state — `04_skills_mcps.sh` is
   the sole installer (and, per the stage-4 fold-in, the future
-  uninstaller) for every bundle on every tool.
+  uninstaller) for every bundle on every tool. One documented
+  carve-out: slim's explorer agent keeps its plugin-default MCPs
+  `[context7, gh_grep]` (plugin-internal docs/GitHub-search tools,
+  not external registrations — user decision).
 - **Updates locked to the stack**: no tool self-updates or checks
   for updates; every component updates only with the whole stack
   via `update.sh`.
@@ -149,9 +152,11 @@ is uninstalled).
 - **Reasoning effort control**: `model_reasoning_effort = "high"` in
   `config.toml` (persistent) or the `/model` picker — glm offers
   `low`/`high`/`max` (the official MaaS mapping: low = lightweight,
-  high = enhanced, max = deep — default max), verified to reach MaaS
-  and differentiate thinking depth; per-session override without
-  config via the picker.
+  high = enhanced, max = deep — default max). **`high` = enhanced —
+  a deliberate, documented deviation from MaaS's `max` default**
+  (deeper thinking spends more reasoning tokens); verified to reach
+  MaaS and differentiate thinking depth; per-session override
+  without config via the picker.
 - **Honest image handling** (catalog `input_modalities`): glm is
   text-only — pasted images are referenced by path (never inlined, no
   400 possible), `view_image` is gated, and the model can still analyze
@@ -254,7 +259,8 @@ extensible agent harness.
   `--model id:level` suffix, enabled by the `reasoning: true`
   declaration. **glm accepts `low`/`high`/`max`** — pi's default
   `medium` 400s on MaaS, so the deployment default is `high`
-  (deepseek ignores the effort field).
+  (= enhanced — a deliberate deviation from MaaS's `max`/deep
+  default; deepseek ignores the effort field).
 - **Image handling — the best of the five tools**: deepseek sessions
   get images inline (declared `input: ["text","image"]`); glm
   sessions get a **placeholder per request (no upstream 400**,

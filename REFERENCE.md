@@ -182,7 +182,11 @@ skills — `04_skills_mcps.sh` is the sole installer, and the validator
 (05, section H) verifies each registered tool while passing
 cleanly-absent ones. Tool installs (03a–03d) stay lean; bundles are
 added on demand via 04 (per-tool uninstall arrives with the stage-4 04
-rework). Versions are pinned in `helpers/versions.sh`
+rework). One documented carve-out: slim's **explorer agent keeps its
+plugin-default MCPs `[context7, gh_grep]`** (docs + GitHub search) —
+these are plugin-internal tools, not external registrations, and the
+template deliberately omits `mcps` so the plugin default applies
+(user decision 2026-12-18). Versions are pinned in `helpers/versions.sh`
 (`REA_AGENTS_VERSION`, `DRAWIO_MCP_VERSION`, `NODE_MCP_MIN_VERSION`).
 
 | Bundle | MCP server | Skill | What it does |
@@ -1045,10 +1049,13 @@ Pi reads `models.json` on startup. The `providers.LiteLLM` block defines:
 Pi's `/thinking` control offers off/minimal/low/medium/high/xhigh/max,
 clamped per model. **MaaS accepts only `low`/`high`/`max` for glm** —
 pi's default `medium` 400s ("reasoning_effort must be [low, high,
-max]"), so `settings.json` carries `defaultThinkingLevel: "high"`
-(the gateway's glm standard; deepseek ignores the effort field).
-No compat knobs are set — the pi docs warn against enabling them
-speculatively.
+max]"), so `03d` writes `defaultThinkingLevel: "high"` into
+`settings.json` (with `defaultModel: "glm-5.3"`). **`high` = enhanced
+— a deliberate, documented deviation from MaaS's `max` (deep)
+default**: deeper thinking spends more reasoning tokens, so the
+stack standardizes on enhanced across codex and pi (deepseek
+ignores the effort field). No compat knobs are set — the pi docs
+warn against enabling them speculatively.
 
 ### Image Handling
 
