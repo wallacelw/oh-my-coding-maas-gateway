@@ -79,7 +79,7 @@ log_info "Installing pi..."
 if ! command -v pi &>/dev/null; then
   if [ "$DRY_RUN" = true ]; then
     log_info "Would ensure Node >= $NODE_MCP_MIN_VERSION (NodeSource 22.x if missing)"
-    log_info "Would run: npm install -g --ignore-scripts --min-release-age=0 @earendil-works/pi-coding-agent"
+    log_info "Would run: npm install -g --ignore-scripts --min-release-age=0 @earendil-works/pi-coding-agent@$PI_VERSION (the homologated pin)"
   else
     # 2a. Ensure Node — single repo-wide floor (approved decision)
     if prereq_ensure_node_mcp "Node.js is required to install the Pi agent"; then
@@ -104,7 +104,7 @@ if ! command -v pi &>/dev/null; then
         log_dim "npm not found — using the pi.dev installer"
       else
         log_dim "Node.js $(node --version 2>/dev/null || echo '?') — installing Pi via npm"
-        if npm_install_global "@earendil-works/pi-coding-agent" --ignore-scripts --min-release-age=0; then
+        if npm_install_global "@earendil-works/pi-coding-agent@$PI_VERSION" --ignore-scripts --min-release-age=0; then
           PI_INSTALLED=true
         else
           log_warn "npm install of Pi failed — falling back to the pi.dev installer"
@@ -112,7 +112,10 @@ if ! command -v pi &>/dev/null; then
       fi
     fi
 
-    # 2c. pi.dev installer fallback (npm-direct failed, or node ensure declined interactively)
+    # 2c. pi.dev installer fallback (npm-direct failed, or node ensure declined
+    # interactively) — the pi.dev installer delivers upstream latest and cannot
+    # pin: the one component where the homologated version is not enforced at
+    # install time (npm installs honor the pin).
     if [ "$PI_INSTALLED" = false ]; then
       log_info "Using the pi.dev installer (fallback)..."
       PI_INSTALLER_TMP=$(mktemp)

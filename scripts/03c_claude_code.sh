@@ -30,6 +30,8 @@ CURL_TIMEOUT=15
 source "$SCRIPT_DIR/helpers/prereqs.sh"
 source "$SCRIPT_DIR/helpers/common.sh"
 source "$SCRIPT_DIR/helpers/keys.sh"
+# CLAUDE_CODE_VERSION (the homologated pin) lives in versions.sh.
+source "$SCRIPT_DIR/helpers/versions.sh"
 source_env "$PROJECT_DIR"
 
 # ── Parse args ──
@@ -76,9 +78,9 @@ fi
 log_info "Installing Claude Code CLI..."
 if ! command -v claude &>/dev/null; then
   if [ "$DRY_RUN" = true ]; then
-    log_info "Would run: npm install -g @anthropic-ai/claude-code"
+    log_info "Would run: npm install -g @anthropic-ai/claude-code@$CLAUDE_CODE_VERSION (the homologated pin)"
   else
-    npm_install_global "@anthropic-ai/claude-code"
+    npm_install_global "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
     log_ok "Installed: $(claude --version 2>/dev/null || echo 'unknown')"
   fi
 else

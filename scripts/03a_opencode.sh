@@ -221,12 +221,14 @@ fi
 
 if [ "$NEED_INSTALL" = true ]; then
   if [ "$DRY_RUN" = true ]; then
-    log_info "Would run: curl -fsSL $OPENCODE_INSTALL_URL | bash"
+    log_info "Would run: the opencode installer ($OPENCODE_INSTALL_URL) at version $OPENCODE_VERSION (the homologated pin)"
   else
     TMPFILE=$(mktemp /tmp/opencode_install.XXXXXX.sh)
     trap 'rm -f "$TMPFILE"' EXIT
     if curl -fsSL --max-time 30 "$OPENCODE_INSTALL_URL" -o "$TMPFILE"; then
-      run_filtered "opencode:installer" bash "$TMPFILE"
+      # The installer supports --version <version> — install the
+      # homologated OPENCODE_VERSION, never upstream latest.
+      run_filtered "opencode:installer" bash "$TMPFILE" --version "$OPENCODE_VERSION"
       # opencode installer adds to .bashrc but not current shell
       [ -d "$HOME/.opencode/bin" ] && export PATH="$HOME/.opencode/bin:$PATH"
       hash -r 2>/dev/null || true

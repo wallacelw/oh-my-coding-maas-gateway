@@ -55,7 +55,7 @@ reference (purpose, domain, behavior), see [REFERENCE.md in the repo root — §
 | Script | Key flags |
 |--------|-----------|
 | `scripts/bootstrap.sh` | `--tool=`, `--virtual-key=`, `--api-key=`, `-y`/`--yes`, `--dry-run`, `--no-skill`, `--no-bundles` |
-| `scripts/update.sh` | `--check`, `--all`, `--dry-run`, `--no-commit`, `--selftest` |
+| `scripts/update.sh` | `--check`, `--all`, `--dry-run`, `--no-validate`, `--selftest` |
 | `scripts/04_skills_mcps.sh` | `--yes`, `--dry-run`, `--no-skill`, `--no-rea`, `--no-drawio`, `--refresh-only`, `--strict`, `--skip-<tool>`, `--remove [--skill] [--rea] [--drawio] [--tool=LIST] [--purge]` |
 | `scripts/05_validate.sh` | `--litellm-only`, `--opencode-only`, `--codex-only`, `--claude-code-only`, `--pi-only`, `--skip-opencode`, `--skip-codex`, `--skip-claude-code`, `--skip-pi`, `--skip-bundles`, `--dry-run` |
 | `scripts/install-skill.sh` | `--name=`, `--source=`, `--dry-run` |
@@ -346,7 +346,7 @@ container may have loaded a config without `off_peak_pricing` blocks — check
 | Port 4000/3000/9090 in use | `lsof -i :<port>`, stop conflicting process |
 | Need to preserve spend history before a reset | `docker compose exec -T db pg_dump --clean --if-exists -U llmproxy litellm > dump.sql` first — then `docker compose down -v` is safe |
 | `git pull` conflicts on upgrade | `git stash && git pull && git stash pop` |
-| Coding tool outdated version | `./scripts/update.sh --check` to see available updates, then `./scripts/update.sh` to update |
+| Coding tool differs from its homologated version | `./scripts/update.sh --check` to see the table, then `./scripts/update.sh` to homologate |
 | opencode config invalid or wrong shape (v1-era flat MCP block, `permission` object, `agent.*.disable`) | `./scripts/03a_opencode.sh` (rewrites the v2 config and migrates legacy MCP entries) |
 | `opencode < 2.3.0` (validation floor failure) | `./scripts/03a_opencode.sh` (upgrades the binary in place) |
 | Stale models in tool configs after a catalog change | `./scripts/03a_opencode.sh && ./scripts/03d_pi.sh` to regenerate configs from current catalog |

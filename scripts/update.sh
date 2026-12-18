@@ -7,25 +7,28 @@ set -euo pipefail
 #
 # Usage:
 #   ./scripts/update.sh              # interactive: show table, ask which to update
-#   ./scripts/update.sh --all        # update all components with updates available
-#   ./scripts/update.sh --check      # just check versions, don't update
+#   ./scripts/update.sh --all        # homologate all components with pending updates
+#   ./scripts/update.sh --check      # just show the table, don't update
 #   ./scripts/update.sh --dry-run    # show what would be updated (no changes)
-#   ./scripts/update.sh --no-commit  # apply updates, leave pin changes uncommitted
+#   ./scripts/update.sh --selftest   # run the decision-logic fixtures (no network)
 #
-# Detects installed components, checks current vs latest versions, and
-# offers selective updates. Does NOT touch passwords, API keys, or
-# virtual keys. Updates binaries, npm packages, and Docker images; the
-# slim and docker methods also bump pinned versions in tracked files
-# (helpers/versions.sh, config templates, docker-compose.yml, and — for
-# slim — the INSTALLATION.md/REFERENCE.md version references), commit those
-# changes (unless --no-commit), and regenerate the affected tool configs.
+# Homologation: the repo defines the reviewed set of component versions —
+# the coding tools in helpers/versions.sh (OPENCODE/CODEX/CLAUDE_CODE/
+# PI_VERSION), slim + the agent bundles in versions.sh, and Docker images
+# in docker-compose.yml (the compose pin is the target). This script
+# brings the LIVE stack to those pins — never to upstream latest: a
+# component only moves through its own review (changelog check →
+# validation), which bumps the pin; update.sh is the sole applier. It
+# never mutates repo files and never commits — pin changes land as review
+# commits. Upstream latest is still shown (dim, informational) as the
+# review trigger. Does NOT touch passwords, API keys, or virtual keys.
 #
 # Standalone: yes — ./scripts/update.sh
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$SCRIPT_DIR/helpers/common.sh"
-source "$SCRIPT_DIR/helpers/versions.sh"  # the versions manifest (SLIM_VERSION, OPENCODE_MIN_VERSION, bundle pins)
+source "$SCRIPT_DIR/helpers/versions.sh"  # the versions manifest (the homologated tool versions, SLIM_VERSION, OPENCODE_MIN_VERSION, bundle pins)
 
 
 # Project version (display only)
@@ -36,7 +39,7 @@ PROJECT_VERSION=${PROJECT_VERSION:-unknown}
 CHECK_ONLY=false
 UPDATE_ALL=false
 DRY_RUN=false
-NO_COMMIT=false
+NO_VALIDATE=false
 SELFTEST=false
 OPENCODE_UPDATE_SELECTED=false
 
@@ -45,17 +48,17 @@ for arg in "$@"; do
     --check)      CHECK_ONLY=true ;;
     --all)        UPDATE_ALL=true ;;
     --dry-run)    DRY_RUN=true ;;
-    --no-commit)  NO_COMMIT=true ;;
+    --no-validate) NO_VALIDATE=true ;;
     --selftest)   SELFTEST=true ;;
     --help|-h)
-      echo "Usage: ./scripts/update.sh [--check|--all|--dry-run|--no-commit|--selftest]"
+      echo "Usage: ./scripts/update.sh [--check|--all|--dry-run|--no-validate|--selftest]"
       echo ""
       echo "  (no flags)    Interactive: show versions, ask which to update"
-      echo "  --check       Show version table only, don't update"
-      echo "  --all         Update all components with updates available"
+      echo "  --check       Show the homologation table only, don't update"
+      echo "  --all         Update all components to their homologated versions"
       echo "  --dry-run     Show what would be updated, make no changes"
-      echo "  --no-commit   Apply updates but leave the pin-file changes uncommitted"
-      echo "                (review with git status, commit manually)"
+      echo "  --no-validate Skip the post-update validation offer (for callers that"
+      echo "                run their own validation — e.g. bootstrap.sh)"
       echo "  --selftest    Run the decision-logic fixtures (no network, no updates)"
       exit 0
       ;;
@@ -64,8 +67,8 @@ for arg in "$@"; do
 done
 
 # ── Component arrays ──
-# Each component: name | current_ver | latest_ver | update_method | category
-# update_method: npm:<pkg> | curl:<url> | docker:<service>:<image>:<tag_prefix> | slim
+# Each component: name | current_ver | homologated_ver | update_method | category | upstream_ver
+# update_method: npm:<pkg> | curl:<url> | docker:<service> | slim | pi-self | bundle-pin | pinned
 # category: "tool" (coding tools) | "infra" (LiteLLM + observability)
 COMPONENTS=()
 CUR_VERSIONS=()
@@ -73,6 +76,7 @@ NEW_VERSIONS=()
 UPDATE_METHODS=()
 UPDATE_AVAILABLE=()
 CATEGORIES=()
+UPSTREAM_VERSIONS=()
 
 # ── Version check helpers ──
 
@@ -107,17 +111,26 @@ version_differs() {
   [ -n "$cur" ] && [ -n "$new" ] && [ "$cur" != "$new" ]
 }
 
-# Commit the given tracked files, or remind about --no-commit when the
-# flag is set (the pin mutations still happen — only the commit is
-# suppressed). Usage: _maybe_commit <message> <file>...
-_maybe_commit() {
-  local _msg="$1"; shift
-  if [ "$NO_COMMIT" = true ]; then
-    log_warn "--no-commit: pin changes left uncommitted — review with git status and commit manually"
-    return 0
-  fi
-  git -C "$PROJECT_DIR" commit --only "$@" -m "$_msg" --quiet 2>/dev/null \
-    || log_warn "Commit failed: $_msg"
+# running_image_tag <container> — the image tag the running container was
+# started with (empty when the container is absent or docker is down).
+# The compose pin is the homologated target; a difference means a pin
+# edit has not been applied to the live stack yet.
+running_image_tag() {
+  docker inspect "$1" --format '{{.Config.Image}}' 2>/dev/null | sed 's/.*://' || true
+}
+
+# _upstream_relevant <current> <upstream> <homologated> — true (0) when the
+# informational upstream-drift line should print: the component is live,
+# upstream is known, and upstream differs from the homologated pin.
+_upstream_relevant() {
+  local _cur="$1" _up="$2" _homo="$3"
+  [ -n "$_cur" ] && [ -n "$_up" ] && [ "$_up" != "$_homo" ]
+}
+
+# _docker_service <method> — the compose service from a docker:<service>
+# method string.
+_docker_service() {
+  printf '%s' "${1#docker:}"
 }
 
 # The slim floor guard: true (0) when a slim update may proceed — the
@@ -149,43 +162,52 @@ _reorder_opencode_first() {
 
 # ── Check each component ──
 check_components() {
-  local name cur new method
+  local name cur new method up
 
   # ── Coding Tools ──
 
-  # 1. opencode (v2 channel — npm registry @opencode/cli is the version source;
-  # the GitHub sst/opencode release feed tracks the v1 line and must not be used)
+  # 1. opencode (homologated: OPENCODE_VERSION in the manifest; the curl
+  # installer installs exactly that version via --version. Upstream source:
+  # npm registry @opencode/cli — the GitHub sst/opencode release feed tracks
+  # the v1 line and must not be used)
   name="opencode"
   cur=$(opencode --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || echo "")
-  new=$(strip_v "$(npm_latest @opencode/cli)")
+  new="${OPENCODE_VERSION:-}"
+  up=$(strip_v "$(npm_latest @opencode/cli)")
   method="curl:https://opencode.ai/v2/install"
-  _store_component "$name" "$cur" "$new" "$method" "tool"
+  _store_component "$name" "$cur" "$new" "$method" "tool" "$up"
 
-  # 2. oh-my-opencode-slim
+  # 2. oh-my-opencode-slim (homologated: SLIM_VERSION in the manifest;
+  # current = the version pinned in the live slim config's $schema URL)
   name="oh-my-opencode-slim"
-  cur=$(slim_version "$PROJECT_DIR")
-  new=$(npm_latest oh-my-opencode-slim)
+  cur=$(grep -o 'oh-my-opencode-slim@[0-9][0-9.]*' "$HOME/.config/opencode/oh-my-opencode-slim.json" 2>/dev/null | head -1 | sed 's/.*@//' || true)
+  new=$(slim_version "$PROJECT_DIR")
+  up=$(npm_latest oh-my-opencode-slim)
   method="slim"
-  _store_component "$name" "$cur" "$new" "$method" "tool"
+  _store_component "$name" "$cur" "$new" "$method" "tool" "$up"
 
-  # 3. Codex CLI
+  # 3. Codex CLI (homologated: CODEX_VERSION in the manifest)
   name="codex"
   cur=$(codex --version 2>/dev/null | sed 's/codex-cli //' || echo "")
-  new=$(npm_latest @openai/codex)
+  new="${CODEX_VERSION:-}"
+  up=$(npm_latest @openai/codex)
   method="npm:@openai/codex"
-  _store_component "$name" "$cur" "$new" "$method" "tool"
+  _store_component "$name" "$cur" "$new" "$method" "tool" "$up"
 
-  # 4. Claude Code
+  # 4. Claude Code (homologated: CLAUDE_CODE_VERSION in the manifest)
   name="claude-code"
   cur=$(claude --version 2>/dev/null | sed 's/ (Claude Code)//' || echo "")
-  new=$(npm_latest @anthropic-ai/claude-code)
+  new="${CLAUDE_CODE_VERSION:-}"
+  up=$(npm_latest @anthropic-ai/claude-code)
   method="npm:@anthropic-ai/claude-code"
-  _store_component "$name" "$cur" "$new" "$method" "tool"
+  _store_component "$name" "$cur" "$new" "$method" "tool" "$up"
 
-  # 5. Pi agent
+  # 5. Pi agent (homologated: PI_VERSION in the manifest — enforced on npm
+  # installs; a dev-managed install can only self-update to upstream latest)
   name="pi"
   cur=$(pi --version 2>/dev/null || echo "")
-  new=$(npm_latest @earendil-works/pi-coding-agent)
+  new="${PI_VERSION:-}"
+  up=$(npm_latest @earendil-works/pi-coding-agent)
   # pi.dev-managed install (~/.pi/agent/bin/pi) shadows the npm global —
   # npm install -g cannot update it. Route to pi's own self-updater.
   _pi_real=$(readlink -f "$(command -v pi 2>/dev/null)" 2>/dev/null || true)
@@ -194,7 +216,7 @@ check_components() {
   else
     method="npm:@earendil-works/pi-coding-agent"
   fi
-  _store_component "$name" "$cur" "$new" "$method" "tool"
+  _store_component "$name" "$cur" "$new" "$method" "tool" "$up"
 
   # 5b. rea-agents (bundle pin — drift display only, never auto-updated;
   # pins move via repo releases, restore via 04_skills_mcps.sh --refresh-only)
@@ -242,26 +264,31 @@ check_components() {
 
   # ── Infrastructure (LiteLLM + Observability) ──
 
-  # 6. LiteLLM (Docker)
+  # 6. LiteLLM (Docker — homologated: the compose pin; current = the tag
+  # the running container was started with, so an un-applied pin edit
+  # shows as pending homologation)
   name="litellm"
-  cur=$(strip_v "$(compose_image_tag litellm "$PROJECT_DIR/docker-compose.yml")")
-  new=$(strip_v "$(github_latest BerriAI/litellm)")
-  method="docker:litellm:ghcr.io/berriai/litellm:v"
-  _store_component "$name" "$cur" "$new" "$method" "infra"
+  cur=$(strip_v "$(running_image_tag litellm_proxy)")
+  new=$(strip_v "$(compose_image_tag litellm "$PROJECT_DIR/docker-compose.yml")")
+  up=$(strip_v "$(github_latest BerriAI/litellm)")
+  method="docker:litellm"
+  _store_component "$name" "$cur" "$new" "$method" "infra" "$up"
 
-  # 7. Prometheus (Docker)
+  # 7. Prometheus (Docker — homologated: the compose pin; current = running tag)
   name="prometheus"
-  cur=$(strip_v "$(compose_image_tag prometheus "$PROJECT_DIR/docker-compose.yml")")
-  new=$(strip_v "$(github_latest prometheus/prometheus)")
-  method="docker:prometheus:prom/prometheus:v"
-  _store_component "$name" "$cur" "$new" "$method" "infra"
+  cur=$(strip_v "$(running_image_tag litellm_prometheus)")
+  new=$(strip_v "$(compose_image_tag prometheus "$PROJECT_DIR/docker-compose.yml")")
+  up=$(strip_v "$(github_latest prometheus/prometheus)")
+  method="docker:prometheus"
+  _store_component "$name" "$cur" "$new" "$method" "infra" "$up"
 
-  # 8. Grafana (Docker)
+  # 8. Grafana (Docker — homologated: the compose pin; current = running tag)
   name="grafana"
-  cur=$(strip_v "$(compose_image_tag grafana "$PROJECT_DIR/docker-compose.yml")")
-  new=$(strip_v "$(github_latest grafana/grafana)")
-  method="docker:grafana:grafana/grafana:"
-  _store_component "$name" "$cur" "$new" "$method" "infra"
+  cur=$(strip_v "$(running_image_tag litellm_grafana)")
+  new=$(strip_v "$(compose_image_tag grafana "$PROJECT_DIR/docker-compose.yml")")
+  up=$(strip_v "$(github_latest grafana/grafana)")
+  method="docker:grafana"
+  _store_component "$name" "$cur" "$new" "$method" "infra" "$up"
 
   # 9. PostgreSQL (display-only — pinned, never auto-updated)
   name="postgres"
@@ -271,14 +298,16 @@ check_components() {
   _store_component "$name" "$cur" "$new" "$method" "infra"
 }
 
-# Store component info in arrays
+# Store component info in arrays (upstream_ver optional — the informational
+# upstream latest, empty for display-only rows)
 _store_component() {
-  local name="$1" cur="$2" new="$3" method="$4" cat="$5"
+  local name="$1" cur="$2" new="$3" method="$4" cat="$5" up="${6:-}"
   COMPONENTS+=("$name")
   CUR_VERSIONS+=("$cur")
   NEW_VERSIONS+=("$new")
   UPDATE_METHODS+=("$method")
   CATEGORIES+=("$cat")
+  UPSTREAM_VERSIONS+=("$up")
   if version_differs "$cur" "$new"; then
     UPDATE_AVAILABLE+=("yes")
   else
@@ -318,13 +347,13 @@ _print_row() {
       status="${C_YELLOW}pin drift — restore via scripts/04_skills_mcps.sh --refresh-only${C_RESET}"
     fi
   elif [ "$avail" = "yes" ]; then
-    status="${C_YELLOW}update available${C_RESET}"
+    status="${C_YELLOW}pending homologation${C_RESET}"
   elif [ -z "${CUR_VERSIONS[$i]}" ]; then
     status="${C_DIM}—${C_RESET}"
   elif [ -z "${NEW_VERSIONS[$i]}" ]; then
     status="${C_DIM}unknown${C_RESET}"
   else
-    status="${C_GREEN}up to date${C_RESET}"
+    status="${C_GREEN}homologated${C_RESET}"
   fi
 
   printf "  %-22s %-12s %-12s %b\n" "$name" "$cur" "$new" "$status"
@@ -342,26 +371,42 @@ show_table() {
   echo ""
   echo -e "  ${C_DIM}Project version: v${PROJECT_VERSION}${C_RESET}"
   echo -e "  ${C_BOLD}Coding Tools${C_RESET}"
-  printf "  ${C_DIM}%-22s %-12s %-12s %s${C_RESET}\n" "Component" "Current" "Latest" "Status"
-  printf "  ${C_DIM}%-22s %-12s %-12s %s${C_RESET}\n" "──────────" "───────" "──────" "──────"
+  printf "  ${C_DIM}%-22s %-12s %-12s %s${C_RESET}\n" "Component" "Current" "Homologated" "Status"
+  printf "  ${C_DIM}%-22s %-12s %-12s %s${C_RESET}\n" "──────────" "───────" "───────────" "──────"
   for ((i = 0; i < count; i++)); do
     [ "${CATEGORIES[$i]}" = "tool" ] && _print_row "$i"
   done
 
   echo ""
   echo -e "  ${C_BOLD}Infrastructure (LiteLLM + Observability)${C_RESET}"
-  printf "  ${C_DIM}%-22s %-12s %-12s %s${C_RESET}\n" "Component" "Current" "Latest" "Status"
-  printf "  ${C_DIM}%-22s %-12s %-12s %s${C_RESET}\n" "──────────" "───────" "──────" "──────"
+  printf "  ${C_DIM}%-22s %-12s %-12s %s${C_RESET}\n" "Component" "Current" "Homologated" "Status"
+  printf "  ${C_DIM}%-22s %-12s %-12s %s${C_RESET}\n" "──────────" "───────" "───────────" "──────"
   for ((i = 0; i < count; i++)); do
     [ "${CATEGORIES[$i]}" = "infra" ] && _print_row "$i"
   done
 
   echo ""
   if [ $updates_found -gt 0 ]; then
-    log_info "$updates_found component(s) with updates available"
+    log_info "$updates_found component(s) pending homologation"
   else
-    log_ok "No components with updates available (pinned rows can still show drift)"
+    log_ok "Stack is homologated — every component at its reviewed version"
   fi
+
+  # Upstream drift (informational — never auto-installed): the review
+  # trigger. The homologated set only moves through reviews; these lines
+  # show where upstream has moved past the pins.
+  local _drift=0
+  for ((i = 0; i < count; i++)); do
+    if _upstream_relevant "${CUR_VERSIONS[$i]}" "${UPSTREAM_VERSIONS[$i]}" "${NEW_VERSIONS[$i]}"; then
+      if [ "$_drift" -eq 0 ]; then
+        echo ""
+        echo -e "  ${C_DIM}Upstream (informational — update.sh never installs it; a review homologates):${C_RESET}"
+        _drift=1
+      fi
+      printf "  ${C_DIM}%-22s upstream %-12s (homologated %s)${C_RESET}\n" \
+        "${COMPONENTS[$i]}" "${UPSTREAM_VERSIONS[$i]}" "${NEW_VERSIONS[$i]}"
+    fi
+  done
 
   UPDATES_FOUND=$updates_found
 }
@@ -481,7 +526,10 @@ update_component() {
       return 0
       ;;
     pi-self)
-      # Managed install — pi's self-updater is the only working method.
+      # Managed install — pi's self-updater is the only working method, and
+      # it delivers upstream latest (it cannot pin): the one component
+      # where the homologated version cannot be enforced by tooling.
+      log_warn "pi's self-updater delivers upstream latest — it cannot pin $new_ver"
       run_filtered "pi" pi update --self || { log_error "pi update --self failed"; return 1; }
       hash -r 2>/dev/null || true
       local now_ver
@@ -497,13 +545,13 @@ update_component() {
       local npm_prefix
       npm_prefix=$(npm config get prefix 2>/dev/null || echo "")
       if [ -n "$npm_prefix" ] && [ -w "$npm_prefix/lib/node_modules" ] 2>/dev/null; then
-        run_filtered "npm" npm install -g "$pkg@latest" || { log_error "$name update failed"; return 1; }
+        run_filtered "npm" npm install -g "$pkg@$new_ver" || { log_error "$name update failed"; return 1; }
       else
         log_info "npm global prefix not writable — using sudo"
-        run_filtered "npm" sudo npm install -g "$pkg@latest" || { log_error "$name update failed"; return 1; }
+        run_filtered "npm" sudo npm install -g "$pkg@$new_ver" || { log_error "$name update failed"; return 1; }
       fi
       hash -r 2>/dev/null || true
-      log_ok "$name npm package updated to $(npm_latest "$pkg")"
+      log_ok "$name updated to $new_ver (homologated)"
       ;;
 
     curl:*)
@@ -511,7 +559,9 @@ update_component() {
       local tmpfile
       tmpfile=$(mktemp /tmp/update_XXXXXX.sh)
       if curl -fsSL --max-time 60 "$url" -o "$tmpfile"; then
-        if ! run_filtered "$name" bash "$tmpfile"; then
+        # The opencode installer supports --version <version> — install the
+        # homologated version, never upstream latest.
+        if ! run_filtered "$name" bash "$tmpfile" --version "$new_ver"; then
           rm -f "$tmpfile"
           log_error "$name update failed"
           return 1
@@ -537,10 +587,10 @@ update_component() {
       ;;
 
     slim)
-      # Fail early if the latest version is unknown — don't update the
-      # plugin before the repo pins can be bumped to match.
+      # Fail early if the homologated version is unknown (defensive — the
+      # manifest always carries SLIM_VERSION).
       if [ -z "$new_ver" ]; then
-        log_error "Cannot update oh-my-opencode-slim: latest version unknown"
+        log_error "Cannot update oh-my-opencode-slim: homologated version unknown"
         return 1
       fi
       # Floor guard: slim ${new_ver} requires OpenCode >= ${OPENCODE_MIN_VERSION}.
@@ -555,25 +605,11 @@ update_component() {
         log_error "Cannot update oh-my-opencode-slim: update opencode first — slim ${new_ver} requires OpenCode >= ${_oc_min} (installed: ${_oc_ver:-none})"
         return 1
       fi
-      # Update slim plugin
-      run_filtered "slim" bunx "oh-my-opencode-slim@latest" install --no-tui \
+      # Update slim plugin to the homologated version (SLIM_VERSION — the
+      # pin itself moves via the slim review's commit; this method never
+      # mutates repo files).
+      run_filtered "slim" bunx "oh-my-opencode-slim@${new_ver}" install --no-tui \
         || { log_error "oh-my-opencode-slim update failed"; return 1; }
-      # Update SLIM_VERSION in the versions manifest (repo file mutation)
-      log_warn "Updating SLIM_VERSION in tracked file scripts/helpers/versions.sh"
-      backup_with_prune "$SCRIPT_DIR/helpers/versions.sh" >/dev/null
-      sed -i "s/SLIM_VERSION=\"[^\"]*\"/SLIM_VERSION=\"$new_ver\"/" "$SCRIPT_DIR/helpers/versions.sh"
-      # Also update $schema pin in slim template to prevent repo drift
-      sed -i "s|oh-my-opencode-slim@[0-9.]*|oh-my-opencode-slim@${new_ver}|" \
-        "$PROJECT_DIR/configs/opencode/oh-my-opencode-slim.json.template"
-      # (No opencode.json.template pin anymore — slim's installer owns the
-      # live plugins entry; the template carries no plugin spec.)
-      # Keep doc version references in sync (INSTALLATION.md 03a section,
-      # REFERENCE.md plugin section) so pins and docs don't drift
-      sed -i 's|oh-my-opencode-slim plugin (v\?[0-9]\+\.[0-9]\+\.[0-9]\+|oh-my-opencode-slim plugin (v'"${new_ver}"'|' \
-        "$PROJECT_DIR/INSTALLATION.md"
-      sed -i 's|`oh-my-opencode-slim` (v\?[0-9]\+\.[0-9]\+\.[0-9]\+|`oh-my-opencode-slim` (v'"${new_ver}"'|' \
-        "$PROJECT_DIR/REFERENCE.md"
-      _maybe_commit "Bump SLIM_VERSION to $new_ver" scripts/helpers/versions.sh configs/opencode/oh-my-opencode-slim.json.template INSTALLATION.md REFERENCE.md
       # Re-apply opencode configs from repo templates. The slim installer
       # preserves the existing config (stale $schema version) and rewrites
       # opencode.json with looser permissions; 03a_opencode.sh regenerates
@@ -584,23 +620,14 @@ update_component() {
       ;;
 
     docker:*)
-      # Parse: docker:<service>:<image_prefix>:<tag_prefix>
-      local rest="${method#docker:}"
-      local service="${rest%%:*}"
-      rest="${rest#*:}"
-      local image_prefix="${rest%%:*}"
-      local tag_prefix="${rest#*:}"
-
-      # Update image tag in docker-compose.yml (repo file mutation)
-      log_warn "Updating image tag in tracked file docker-compose.yml"
-      backup_with_prune "$PROJECT_DIR/docker-compose.yml" >/dev/null
-      sed -i "s|image: ${image_prefix}:${tag_prefix}.*|image: ${image_prefix}:${tag_prefix}${new_ver}|" "$PROJECT_DIR/docker-compose.yml"
-      _maybe_commit "Bump ${image_prefix} to ${tag_prefix}${new_ver}" docker-compose.yml
-
-      # Pull and restart
+      # Apply the compose pin to the live stack: pull the pinned image and
+      # recreate the service. The pin itself is the review's commit —
+      # this method never mutates repo files.
+      local service
+      service=$(_docker_service "$method")
       run_filtered "docker" docker compose -f "$PROJECT_DIR/docker-compose.yml" pull "$service" || { log_error "$name pull failed"; return 1; }
       run_filtered "docker" docker compose -f "$PROJECT_DIR/docker-compose.yml" up -d "$service" || { log_error "$name restart failed"; return 1; }
-      log_ok "$name updated to $new_ver"
+      log_ok "$name homologated to $new_ver (the compose pin)"
       ;;
   esac
 }
@@ -609,8 +636,8 @@ update_component() {
 # The real update methods (npm/curl/docker/slim) are exercised only by
 # reviewed version bumps; this harness keeps the *decision* logic proven:
 # version_differs, the bundle-pin never-updatable rule, the
-# opencode-before-slim reorder, the slim floor guard, and the
-# --no-commit gating (against a scratch git repo).
+# opencode-before-slim reorder, the slim floor guard, the upstream-drift
+# relevance rule, and the docker method's service parse.
 run_selftest() {
   local _fail=0
   _st_assert() {  # desc expected_rc cmd...
@@ -632,7 +659,7 @@ run_selftest() {
   _st_assert "version_differs: empty new → 1" 1 version_differs "1.0.0" ""
 
   # _store_component: bundle pins are never updatable, normal rows only on drift
-  COMPONENTS=(); CUR_VERSIONS=(); NEW_VERSIONS=(); UPDATE_METHODS=(); CATEGORIES=(); UPDATE_AVAILABLE=()
+  COMPONENTS=(); CUR_VERSIONS=(); NEW_VERSIONS=(); UPDATE_METHODS=(); CATEGORIES=(); UPDATE_AVAILABLE=(); UPSTREAM_VERSIONS=()
   _store_component "test-pin" "1.0.0" "2.0.0" "bundle-pin" "tool"
   if [ "${UPDATE_AVAILABLE[0]}" = "no" ]; then log_ok "selftest: bundle-pin with drift stays not-updatable"; else log_error "selftest: bundle-pin with drift became updatable"; _fail=$((_fail + 1)); fi
   _store_component "test-tool" "1.0.0" "2.0.0" "npm:x" "tool"
@@ -665,44 +692,28 @@ run_selftest() {
   _st_assert "floor: at floor + not selected → allow" 0 _slim_floor_ok "2.3.0" "2.3.0" false
   _st_assert "floor: empty version + not selected → refuse" 1 _slim_floor_ok "" "2.3.0" false
 
-  # _maybe_commit: the --no-commit gating against a scratch git repo
-  local _scratch _saved_pd _saved_nc
-  _scratch=$(mktemp -d)
-  if git -C "$_scratch" init -q >/dev/null 2>&1 \
-     && git -C "$_scratch" config user.email t@t >/dev/null 2>&1 \
-     && git -C "$_scratch" config user.name t >/dev/null 2>&1 \
-     && echo v1 > "$_scratch/pin.conf" \
-     && git -C "$_scratch" add pin.conf >/dev/null 2>&1 \
-     && git -C "$_scratch" commit -qm init >/dev/null 2>&1; then
-    _saved_pd="$PROJECT_DIR"; _saved_nc="$NO_COMMIT"
-    PROJECT_DIR="$_scratch"
-    echo v2 > "$_scratch/pin.conf"
-    NO_COMMIT=true
-    _maybe_commit "test bump" pin.conf >/dev/null 2>&1
-    if [ -z "$(git -C "$_scratch" log --oneline 2>/dev/null | grep 'test bump')" ]; then
-      log_ok "selftest: --no-commit makes no commit"
-    else
-      log_error "selftest: --no-commit committed anyway"
-      _fail=$((_fail + 1))
-    fi
-    NO_COMMIT=false
-    _maybe_commit "test bump2" pin.conf >/dev/null 2>&1
-    if [ -n "$(git -C "$_scratch" log --oneline 2>/dev/null | grep 'test bump2')" ]; then
-      log_ok "selftest: without --no-commit the commit lands"
-    else
-      log_error "selftest: without --no-commit no commit was made"
-      _fail=$((_fail + 1))
-    fi
-    PROJECT_DIR="$_saved_pd"
-    NO_COMMIT="$_saved_nc"
+  # _upstream_relevant: when the informational upstream-drift line prints
+  _st_assert "upstream: live + known + drifted → print" 0 _upstream_relevant "2.5.1" "2.6.4" "2.5.1"
+  _st_assert "upstream: not installed → skip" 1 _upstream_relevant "" "2.6.4" "2.5.1"
+  _st_assert "upstream: unknown upstream → skip" 1 _upstream_relevant "2.5.1" "" "2.5.1"
+  _st_assert "upstream: upstream == homologated → skip" 1 _upstream_relevant "2.5.1" "2.5.1" "2.5.1"
+
+  # _docker_service: the compose service from a docker:<service> method
+  if [ "$(_docker_service "docker:litellm")" = "litellm" ]; then
+    log_ok "selftest: docker method parses the service"
   else
-    log_error "selftest: could not set up the scratch git repo"
+    log_error "selftest: docker method parse got '$(_docker_service "docker:litellm")'"
     _fail=$((_fail + 1))
   fi
-  rm -rf "$_scratch"
+  if [ "$(_docker_service "docker:prometheus")" = "prometheus" ]; then
+    log_ok "selftest: docker method parses a second service"
+  else
+    log_error "selftest: docker method second parse got '$(_docker_service "docker:prometheus")'"
+    _fail=$((_fail + 1))
+  fi
 
   if [ "$_fail" -eq 0 ]; then
-    log_done "selftest passed (15 fixtures)"
+    log_done "selftest passed (19 fixtures)"
   else
     log_error "selftest failed ($_fail fixture(s))"
   fi
@@ -719,10 +730,10 @@ fi
 
 echo ""
 echo -e "  ${C_DIM}Project version: v${PROJECT_VERSION}${C_RESET}"
-echo -e "  ${C_DIM}Checks current vs latest versions for all installed components.${C_RESET}"
-echo -e "  ${C_DIM}Updates binaries, npm packages, and Docker images; slim/docker methods${C_RESET}"
-echo -e "  ${C_DIM}also bump pinned versions in tracked files, commit, and re-apply configs.${C_RESET}"
-echo -e "  ${C_DIM}Passwords, API keys, and virtual keys are never touched.${C_RESET}"
+echo -e "  ${C_DIM}Homologates the live stack to the repo's reviewed component versions${C_RESET}"
+echo -e "  ${C_DIM}(helpers/versions.sh + docker-compose.yml pins) — never to upstream${C_RESET}"
+echo -e "  ${C_DIM}latest; upstream is shown only as the review trigger. Passwords,${C_RESET}"
+echo -e "  ${C_DIM}API keys, and virtual keys are never touched.${C_RESET}"
 
 # Verify we're in the project directory
 if [ ! -f "$PROJECT_DIR/docker-compose.yml" ]; then
@@ -781,8 +792,8 @@ if [ "$OPENCODE_UPDATE_SELECTED" = true ]; then
   _reorder_opencode_first
 fi
 
-# Confirm
-if is_interactive && [ "$DRY_RUN" = false ]; then
+# Confirm (AUTO_YES — e.g. bootstrap -y — proceeds without the prompt)
+if is_interactive && [ "$DRY_RUN" = false ] && [ "${AUTO_YES:-false}" != true ]; then
   echo ""
   echo -e "  ${C_BOLD}Will update:${C_RESET}"
   for idx in "${SELECTED[@]}"; do
@@ -825,6 +836,7 @@ if [ "$DRY_RUN" = false ]; then
   UPDATE_METHODS=()
   UPDATE_AVAILABLE=()
   CATEGORIES=()
+  UPSTREAM_VERSIONS=()
   check_components
   show_table
 fi
@@ -837,8 +849,9 @@ if [ "$DRY_RUN" = false ]; then
   "$SCRIPT_DIR/04_skills_mcps.sh" --refresh-only || log_warn "Bundle refresh reported issues"
 fi
 
-# Offer to run validation
-if [ "$DRY_RUN" = false ] && [ ${#SELECTED[@]} -gt 0 ]; then
+# Offer to run validation (skipped entirely under --no-validate — callers
+# like bootstrap.sh run their own validation right after)
+if [ "$DRY_RUN" = false ] && [ "$NO_VALIDATE" = false ] && [ ${#SELECTED[@]} -gt 0 ]; then
   if [ $FAILED -gt 0 ]; then
     log_warn "Updates had failures — validation is especially important now"
   fi

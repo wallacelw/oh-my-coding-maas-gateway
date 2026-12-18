@@ -5,6 +5,52 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-12-19
+
+### Homologated component versions — update.sh + the one-liner
+
+The repo now defines a **homologated set** of component versions, and
+update.sh brings the live stack to that set — never to upstream latest.
+A component only moves through its own review (changelog check →
+validation), which bumps its pin; update.sh is the sole applier. This
+closes the "latest escapes the review" hole for good: `--all` is safe
+by construction (it only applies reviewed pins), and a fresh install
+lands on the reviewed set instead of whatever upstream shipped that day
+(the exact mechanism behind the opencode 2.6.4 plugin-entry surprise).
+
+- **helpers/versions.sh**: the coding tools gain homologated pins —
+  `OPENCODE_VERSION`, `CODEX_VERSION`, `CLAUDE_CODE_VERSION`,
+  `PI_VERSION` (slim + the bundles were already pinned; Docker images
+  stay compose-native — the compose pin is the target update.sh applies).
+- **update.sh**: `--check` shows a current-vs-homologated table (Docker
+  rows: current = the running container's tag, so an un-applied pin edit
+  is visible — closing the "no running-tag check" gap); upstream latest
+  moves to a dim informational block (the review trigger); the
+  npm/curl/slim/docker methods install/apply the pinned versions
+  (opencode's installer via `--version`, npm via `@<version>`, slim via
+  `@SLIM_VERSION`, Docker via pull + up); **no method mutates repo files
+  or commits anymore** — the `--no-commit` flag is removed together with
+  the commit machinery it gated (the docker method's commit-before-pull
+  hazard and the `.bak` pin-backup residue go with it).
+- **03a/03b/03c/03d**: the installers install the homologated versions
+  (03b/03c gain the versions.sh source). pi's dev-managed installer and
+  self-updater deliver upstream latest and cannot pin — the one
+  documented deviation (npm installs honor the pin).
+- **bootstrap.sh**: the one-liner now upgrades the whole stack — after
+  pulling, the existing-install path (both bootstrap entry modes) runs
+  `update.sh --all` (homologating every component to the newly pulled
+  repo's pins; a clean no-op when the pull brought no pin changes),
+  invoked with AUTO_YES + `--no-validate` so bootstrap stays the single
+  interactive surface and the pipeline's own 05 run is the single
+  validation.
+- **update.sh**: new `--no-validate` flag (skip the post-update
+  validation offer — for callers that run their own validation); the
+  proceed-confirm now honors AUTO_YES, keeping the `-y` contract
+  end-to-end.
+- **update.sh --selftest**: 19 fixtures (the --no-commit gating fixtures
+  replaced by the upstream-drift relevance rule and the docker service
+  parse).
+
 ## [2.5.1] - 2026-12-19
 
 ### Validator — the A3 health false positive, closed end-to-end

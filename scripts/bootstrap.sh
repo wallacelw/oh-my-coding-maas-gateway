@@ -180,6 +180,21 @@ if [ ! -f "$SCRIPT_DIR/helpers/common.sh" ]; then
       echo -e "  ${C_DIM}No local commits or uncommitted changes — resetting to origin/main${C_RESET}"
     fi
   }
+  # Homologate the components to the pulled repo's reviewed versions — the
+  # one-liner upgrades the whole stack (repo pins + live components), not
+  # just the repo files. --all applies every pending pin; a clean no-op
+  # when the pull brought no pin changes.
+  homologate_components() {
+    if [ -x "./scripts/update.sh" ]; then
+      echo ""
+      echo -e "  ${C_BOLD}Homologating components to the repo's reviewed versions...${C_RESET}"
+      # AUTO_YES: no nested prompts (bootstrap is the single interactive
+      # surface); --no-validate: the pipeline below runs 05_validate.sh as
+      # the single validation.
+      AUTO_YES=true ./scripts/update.sh --all --no-validate \
+        || echo -e "  ${C_YELLOW}⚠ Component homologation reported issues — continuing${C_RESET}"
+    fi
+  }
   if [ -d "$target_dir/.git" ]; then
     echo "  Existing install found at $target_dir"
     show_version_info "$target_dir"
@@ -193,6 +208,7 @@ if [ ! -f "$SCRIPT_DIR/helpers/common.sh" ]; then
       echo "  Pulling updates..."
       cd "$target_dir"
       git pull --ff-only || { warn_reset_loss; git reset --hard origin/main; }
+      homologate_components
     elif is_interactive; then
       echo ""
       echo -e "  ${C_BOLD}1)${C_RESET} Pull updates (preserve existing config & data) ${C_DIM}[default]${C_RESET}"
@@ -231,12 +247,14 @@ if [ ! -f "$SCRIPT_DIR/helpers/common.sh" ]; then
                 ;;
             esac
           fi
+          homologate_components
           ;;
       esac
     else
       echo "  Pulling updates..."
       cd "$target_dir"
       git pull --ff-only || { warn_reset_loss; git reset --hard origin/main; }
+      homologate_components
     fi
   else
     if [ "$DRY_RUN" = true ]; then
@@ -423,6 +441,15 @@ if [ "$target_dir" != "$PROJECT_DIR" ]; then
       *)
         git -C "$target_dir" pull --ff-only 2>/dev/null || log_warn "git pull failed (local changes or offline) — continuing with existing code"
         cd "$target_dir"
+        # Homologate the components to the pulled repo's reviewed versions —
+        # the one-liner upgrades the whole stack (repo pins + live
+        # components). AUTO_YES + --no-validate: no nested prompts, and the
+        # re-exec'd bootstrap below runs the full pipeline (including
+        # 05_validate.sh) as the single validation.
+        if [ -x "./scripts/update.sh" ]; then
+          log_info "Homologating components to the repo's reviewed versions..."
+          AUTO_YES=true ./scripts/update.sh --all --no-validate || log_warn "Component homologation reported issues — continuing"
+        fi
         exec ./scripts/bootstrap.sh "$@"
         ;;
     esac
@@ -819,7 +846,9 @@ echo ""
 [ "$INSTALL_CLAUDE_CODE" = true ] && printf "    ${C_DIM}%-12s${C_RESET} %b\n" "Claude:"    "${C_CYAN}claude --bare${C_RESET}"
 [ "$INSTALL_PI" = true ] && printf "    ${C_DIM}%-12s${C_RESET} %b\n" "Pi:"        "${C_CYAN}pi${C_RESET}"
 echo ""
-echo -e "  ${C_DIM}To check for coding tool updates later: ./scripts/update.sh${C_RESET}"
+echo -e "  ${C_DIM}Stack updates: re-run the one-liner — it pulls the repo and homologates${C_RESET}"
+echo -e "  ${C_DIM}every component to the reviewed versions; ./scripts/update.sh --check shows the${C_RESET}"
+echo -e "  ${C_DIM}state anytime.${C_RESET}"
 echo ""
 
 echo ""

@@ -21,8 +21,13 @@
 # ── Versions manifest ────────────────────────────────────────
 # This file is the stack's single versions manifest: every pin that has no
 # native home lives here. Docker image tags are compose-native and stay in
-# docker-compose.yml (compose_image_tag parses them); codex/claude/pi are
-# npm-latest at install time by design (no pins).
+# docker-compose.yml (compose_image_tag parses them) — the compose pin is
+# the homologated target update.sh applies (pull + up). The coding tools
+# are homologated below: the 03x installers install THESE exact versions
+# and update.sh brings a drifted live install back to them — never to
+# upstream latest. A component only moves through its own review
+# (changelog check → validation), which bumps the entry here; update.sh
+# is the sole applier.
 
 # Agent tool bundle pins — the additional bundles (REA, drawio) installed
 # on demand by scripts/04_skills_mcps.sh (lean-all: not default) and
@@ -37,11 +42,22 @@ NODE_MCP_MIN_VERSION="22.23.4"
 
 # ── opencode + slim pins ─────────────────────────────────────
 # The slim plugin pin — substituted into the installer command and the
-# template $schema URL by 03a; update.sh's slim path seds it here.
+# template $schema URL by 03a; a slim review bumps it here.
 SLIM_VERSION="3.0.9"
 # The opencode binary floor — slim's engines.opencode; bump together
 # with SLIM_VERSION.
 OPENCODE_MIN_VERSION="2.3.0"
+
+# ── Homologated coding-tool versions ─────────────────────────
+# The reviewed stack: the 03x installers install these exact versions
+# (opencode's installer via --version, npm via @<version>) and update.sh
+# homologates a drifted live install to them. pi's dev-managed installer
+# and self-updater deliver upstream latest — the one component where the
+# pin cannot be enforced by tooling (npm installs honor it).
+OPENCODE_VERSION="2.5.1"
+CODEX_VERSION="0.177.4"
+CLAUDE_CODE_VERSION="2.1.347"
+PI_VERSION="1.10.0"
 
 # ── Repo file pin getters ────────────────────────────────────
 # Single-source-of-truth readers shared by show_installed_versions and by

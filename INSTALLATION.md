@@ -520,7 +520,9 @@ curl -fsSL https://raw.githubusercontent.com/wallacelw/oh-my-coding-maas-gateway
 ```
 
 Same one-liner as install — bootstrap detects the existing repo, pulls
-updates, and re-runs idempotently. Equivalent manual form:
+updates, **homologates every component to the newly pulled repo's
+reviewed versions** (`update.sh --all` — a clean no-op when the pull
+brought no pin changes), and re-runs idempotently. Equivalent manual form:
 
 ```bash
 cd /home/oh-my-coding-maas-gateway
@@ -551,8 +553,16 @@ subagent spawns carry the key captured at session start.
 ### Updating coding tools
 
 The install scripts skip tools that are already installed. To check and
-update individual components, use the standalone update script. Components
-are grouped into two categories:
+update individual components, use the standalone update script. It
+**homologates** the live stack to the repo's reviewed component versions —
+the coding tools pinned in `helpers/versions.sh`
+(`OPENCODE`/`CODEX`/`CLAUDE_CODE`/`PI_VERSION`), slim + the agent bundles
+in `versions.sh`, and Docker images by their `docker-compose.yml` pin —
+never to upstream latest: a component only moves through its own review
+(changelog check → validation), which bumps the pin; `update.sh` is the
+sole applier and never mutates repo files or commits. Upstream latest is
+shown (dim, informational) as the review trigger. Components are grouped
+into two categories:
 
 - **Coding Tools** — opencode, oh-my-opencode-slim, Codex CLI, Claude
   Code, Pi agent, plus two **bundle-pin drift rows** (`rea-agents`,
@@ -560,24 +570,27 @@ are grouped into two categories:
   repo pin (`helpers/versions.sh`) — never auto-updatable; pins move via
   repo releases, and drift is restored with
   `./scripts/04_skills_mcps.sh --refresh-only`
-- **Infrastructure** — LiteLLM, Grafana, Prometheus (active docker-method
-  updates); PostgreSQL (pinned, display-only — never auto-updated)
+- **Infrastructure** — LiteLLM, Grafana, Prometheus (the compose pin is
+  the homologated version — `update.sh` applies it: pull + restart);
+  PostgreSQL (pinned, display-only — never auto-updated)
 - **Version display** — shows the project version and a per-component
-  current-vs-latest table
+  current-vs-homologated table (Docker rows show the running container's
+  tag as current, so an un-applied pin edit is visible)
 
 ```bash
 ./scripts/update.sh              # interactive: show grouped table, select which to update
-./scripts/update.sh --check      # show version table only
-./scripts/update.sh --all        # update all with updates available
+./scripts/update.sh --check      # show the homologation table only
+./scripts/update.sh --all        # update all components to their homologated versions
 ./scripts/update.sh --dry-run    # show what would be updated, no changes
-./scripts/update.sh --no-commit  # apply updates, leave the pin changes uncommitted for review
+./scripts/update.sh --no-validate  # skip the post-update validation offer (for callers that run their own)
 ./scripts/update.sh --selftest   # run the update decision-logic fixtures (no network, no updates)
 ```
 
 This does NOT touch passwords, API keys, or virtual keys — it updates
-binaries, npm packages, and Docker images; the slim and docker methods
-also bump pinned versions in tracked files and commit them. After updating Docker images,
-the script automatically pulls and restarts the affected service.
+binaries, npm packages, and Docker images to the pinned versions and, for
+Docker images, pulls and restarts the affected service. pi's dev-managed
+self-updater is the one path that delivers upstream latest (it cannot
+pin); npm installs honor the pin.
 
 ---
 

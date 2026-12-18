@@ -27,6 +27,8 @@ CURL_TIMEOUT=15
 source "$SCRIPT_DIR/helpers/prereqs.sh"
 source "$SCRIPT_DIR/helpers/common.sh"
 source "$SCRIPT_DIR/helpers/keys.sh"
+# CODEX_VERSION (the homologated pin) lives in versions.sh.
+source "$SCRIPT_DIR/helpers/versions.sh"
 source_env "$PROJECT_DIR"
 
 # ── Parse args ──
@@ -74,9 +76,9 @@ fi
 log_info "Installing Codex CLI..."
 if ! command -v codex &>/dev/null; then
   if [ "$DRY_RUN" = true ]; then
-    log_info "Would run: npm install -g @openai/codex"
+    log_info "Would run: npm install -g @openai/codex@$CODEX_VERSION (the homologated pin)"
   else
-    npm_install_global "@openai/codex"
+    npm_install_global "@openai/codex@$CODEX_VERSION"
     log_ok "Installed: $(codex --version 2>/dev/null || echo 'unknown')"
   fi
 else

@@ -36,8 +36,8 @@ measurement, or official documentation.
   skills and the explorer agent's plugin-default MCPs
   `[context7, gh_grep]`; Codex ships its own bundled skills.
 - **Updates locked to the stack**: no tool self-updates or checks for
-  updates; every component updates only with the whole stack via
-  `update.sh`.
+  updates; every component updates only to its homologated version
+  (the repo's reviewed pin) via `update.sh`.
 - **Prompt-cache economics**: the provider prompt-cache serves ~90% of
   input tokens at a fraction of input price on warm traffic
   (cache-read vs input per token: glm ~19%, deepseek ~2%); identical
