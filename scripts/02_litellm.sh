@@ -241,7 +241,9 @@ emit_deployment() {
   # (MaaS's anthropic endpoint honors explicit system-block prefix caching
   # for >= ~2048-token prefixes; the anthropic/ SDK transform strips them —
   # council-verified 2026-12-16). cache_control_ttl keeps Anthropic
-  # cache_control extensions intact (empirically required on 1.113.2).
+  # cache_control extensions intact (empirically required on 1.113.2;
+  # re-verified on 1.114.1 at the 2.6.1 bump — the warm cold-pair read
+  # 5184 cache_read tokens through the passthrough).
   # use_chat_completions_api above is unrelated: it is the Responses-API
   # bridge, not a model_info substitute.
   if [ "$provider_prefix" = "custom_openai/" ]; then

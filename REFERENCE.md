@@ -595,7 +595,9 @@ dashboard's ad-hoc filter variable re-filters every panel without
 touching queries.
 
 **Metric families** (semantics verified against the v1.113.2 source in
-the 2b review — `docs/review/archive/stage-2/2b-grafana-dashboard.md`):
+the 2b review — `docs/review/archive/stage-2/2b-grafana-dashboard.md`;
+re-verified live on v1.114.1 at the 2.6.1 bump — every dashboard
+expression's metric still exports series):
 
 | Family | What it measures | Key labels |
 |--------|------------------|------------|

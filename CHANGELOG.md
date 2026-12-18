@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.1] - 2026-12-19
+
+### litellm 1.113.2 → 1.114.1 (the homologated bump)
+
+The first component review through the homologation flow: the compose
+pin bump is the review commit, `update.sh --all` applied it (pull +
+recreate), and the full battery re-proved the stack on the new image.
+
+- **Why 1.114.1, not 1.114.0**: 1.114.1 fixes a 1.114.0 startup
+  regression (`TypeError: NoneType takes no arguments` without
+  a2a-sdk — this stack does not ship a2a-sdk, so 1.114.0 alone would
+  have broken startup). Also relevant to this stack: spend-log rows
+  with wrongly-typed fields are no longer dropped, and the 1.114.x
+  "action required" items (MCP OAuth URL validation, guardrails
+  changes, Content-Type matching) do not apply — no LiteLLM MCP
+  gateway, no guardrails, proper Content-Types.
+- **Verified on 1.114.1**: full validation **187/0/0** (the pricing
+  drift check passed — the bundled huawei_maas cost map still matches
+  the catalog); the running container tag matches the pin; every
+  Grafana dashboard expression's metric still exports series (the
+  bare-name spot-check scare was descriptions, not expressions); and
+  the **prompt-caching cold-pair still works** — the warm call read
+  5184 `cache_read_input_tokens` through the claude-* passthrough
+  (the crown-jewel re-verification).
+- **Pre-flight**: `pg_dump` banked before the bump (848 MB, 123
+  tables — forward-only Prisma migrations make image-only rollback
+  unsafe); the image tag was pulled before the pin edit.
+- **Docs**: REFERENCE.md's metric-family note and 02_litellm.sh's
+  cache_control_ttl comment now carry the 1.114.1 re-verification.
+
 ## [2.6.0] - 2026-12-19
 
 ### Homologated component versions — update.sh + the one-liner
