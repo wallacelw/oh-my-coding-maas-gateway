@@ -41,19 +41,20 @@ Bootstrap is a thin sequencer. It resolves the tool selection, ensures core
 prerequisites, then runs the numbered steps in order. Each step owns one
 domain and is independently runnable.
 
-| Order | Script | Domain | Optional | Description |
-|-------|--------|--------|----------|-------------|
-| — | `bootstrap.sh` | Orchestration | — | Entry point. Selection → core prereqs → dispatch steps → summary. |
-| 01 | `01_env.sh` | Environment & secrets | no | Generate/update `.env` (immutable secrets, MaaS keys, endpoints); configure git hooks. |
-| 02 | `02_litellm.sh` | LiteLLM proxy + observability | no | Generate `config.yaml`; port check; Docker Compose up (LiteLLM + PostgreSQL + Prometheus + Grafana); wait for health. |
-| 03a | `03a_opencode.sh` | opencode | yes | Install opencode + oh-my-opencode-slim plugin; mint virtual key; write config. |
-| 03b | `03b_codex.sh` | Codex CLI | yes | Install Codex CLI; mint virtual key; write config + model catalog. |
-| 03c | `03c_claude_code.sh` | Claude Code CLI | yes | Install Claude Code CLI; mint virtual key; write settings; disable VSCode extension. |
-| 03d | `03d_pi.sh` | Pi agent | yes | Install Pi agent; mint virtual key; write `~/.pi/agent/models.json`. |
-| 04 | `04_skills_mcps.sh` | Skills & MCP bundles | partial | Install the companion skill plus optional agent tool bundles (REA, drawio — MCP servers + skills) into detected coding agents; refreshes stale copies on re-run. Step always runs; bundles declinable via `--no-*`. |
-| 05 | `05_validate.sh` | Validation | no | End-to-end validation of all installed components, including bundle registrations (section H). |
-| 06 | `06_backup.sh` | PostgreSQL backup & restore | — | Dump the LiteLLM DB (spend history, virtual keys, budgets) to `backups/`; `--restore FILE` rebuilds it. Maintenance — not run by bootstrap. |
-| 07 | `07_dashboard_shots.sh` | Grafana visual verification | — | Capture the rendered dashboard as PNG screenshots for vision-model review. Maintenance — not run by bootstrap. |
+| Order | Script | Domain |
+|-------|--------|--------|
+| — | `bootstrap.sh` | Orchestration |
+| 01 | `01_env.sh` | Environment & secrets |
+| 02 | `02_litellm.sh` | LiteLLM proxy + observability |
+| 03a | `03a_opencode.sh` | opencode |
+| 03b | `03b_codex.sh` | Codex CLI |
+| 03c | `03c_claude_code.sh` | Claude Code CLI |
+| 03d | `03d_pi.sh` | Pi agent |
+| 04 | `04_skills_mcps.sh` | Skills & MCP bundles |
+| 05 | `05_validate.sh` | Validation |
+
+Full per-script reference — purpose, optionality, and behavior — lives in
+[REFERENCE.md § Scripts](./REFERENCE.md#scripts).
 
 ### Ordering
 
@@ -62,30 +63,22 @@ domain and is independently runnable.
 `04 skills & MCP bundles` (companion skill + optional REA/drawio bundles into
 installed agents) → `05 validate` (last, checks everything including bundles).
 
-> **Renumbered in v1.35.0:** the old `04_validate.sh` is now `05_validate.sh`,
-> and the old `05_skill.sh` became `04_skills_mcps.sh` (expanded with agent
-> tool bundles) and now runs **before** validation so bundles are validated
-> too. Update any muscle-memory commands accordingly.
-
-`06_backup.sh` and `07_dashboard_shots.sh` are maintenance scripts (like
-`update.sh`) — run manually whenever a database backup/restore or a
-dashboard screenshot capture is needed; never part of the install
-sequence.
+Maintenance scripts (`update.sh`, `uninstall.sh`, `install-skill.sh`) run
+manually; they are never part of the install sequence.
 
 ### Helpers (`scripts/helpers/`)
 
-Shared libraries sourced by the pipeline steps. Not run directly — except `grafana_shots.py`, which `07_dashboard_shots.sh` executes.
+Shared libraries sourced by the pipeline steps. Not run directly.
 
 | File | Used by | Provides |
 |------|---------|----------|
 | `prereqs.sh` | bootstrap, 01–05 | `prereq_ensure_apt`, `prereq_ensure_bun`, `prereq_ensure_npm`, `prereq_ensure_docker`, `prereq_ensure_node_mcp` (soft-fail Node ≥22.23.4 via NodeSource for MCP bundles — pi-managed Node trees are excluded so bundles never install into pi's versioned dirs), `npm_install_global` (writable-prefix-or-sudo npm install, shared by 03b/03c/03d/04). Each install runs under a spinner (`  Installing curl... done`). |
-| `keys.sh` | bootstrap, 01–03d | `resolve_master_key` (env → `.env` → prompt), `mint_or_reuse_key` (alias lookup + mint), `validate_maas_key` (0=valid / 1=rejected / 2=endpoint unreachable; used by bootstrap's key prompt and 01_env). |
-| `common.sh` | all scripts | `is_interactive`, `source_env`, `retry_curl`, `strip_jsonc`, `mask_key`, `backup_with_prune`, logging (`log_step`, `log_desc`, `log_done`, `log_ok`, `log_info`, `log_warn`, `log_error`, `log_dim`), prompts (`prompt_yesno`, `prompt_input`, `prompt_password`), `run_filtered` (subprocess output filtering), `run_with_spinner` (long operations). |
-| `models.sh` | 02, 03d, 05, bootstrap | `MODELS` array + `MODEL_COUNT` + `OFF_PEAK_PRICING` array + `REASONING_MODELS` array + `VISION_MODELS` array — model catalog and time-based differential pricing sourced by bootstrap.sh, 02_litellm.sh, 03d_pi.sh, and 05_validate.sh. To add/remove a model: edit `models.sh` plus `config.yaml.template`, `opencode.json.template`, and `model_catalog.json`. Add to `REASONING_MODELS` if the model surfaces reasoning (`reasoning_effort` pass-through or thinking mode); add to `OFF_PEAK_PRICING` if it has off-peak pricing; add to `VISION_MODELS` if it accepts image input (set `modalities` to include `image` in `input` on its `opencode.json.template` entries). Update `configs/opencode/oh-my-opencode-slim.json.template` only if agents should use the new model. |
+| `keys.sh` | bootstrap, 01–03d | `resolve_master_key` (env → `.env` → prompt), `mint_or_reuse_key` (alias lookup + mint), `update_env_var` (replace-or-append a var in `.env` — used by 03a–03d to record the virtual keys, the credential record), `validate_maas_key` (0=valid / 1=rejected / 2=endpoint unreachable; used by bootstrap's key prompt and 01_env). |
+| `common.sh` | all scripts | `is_interactive`, `source_env`, `retry_curl`, `strip_jsonc`, `mask_key`, `file_perms`, `backup_with_prune`, logging (`log_step`, `log_desc`, `log_done`, `log_ok`, `log_info`, `log_warn`, `log_error`, `log_dim`), prompts (`prompt_yesno`, `prompt_input`, `prompt_password`), `run_filtered` (subprocess output filtering), `run_with_spinner` (long operations). |
+| `models.sh` | 02, 03d, 05, bootstrap | `MODELS` array + `MODEL_COUNT` + `OFF_PEAK_PRICING` array + `REASONING_MODELS` array + `VISION_MODELS` array — model catalog and time-based differential pricing sourced by bootstrap.sh, 02_litellm.sh, 03d_pi.sh, and 05_validate.sh. To add/remove a model: edit `models.sh` (the LiteLLM `config.yaml` is emitted inline from this catalog) plus `opencode.json.template` and `model_catalog.json`. Add to `REASONING_MODELS` if the model surfaces reasoning (`reasoning_effort` pass-through or thinking mode); add to `OFF_PEAK_PRICING` if it has off-peak pricing; add to `VISION_MODELS` if it accepts image input (set `modalities` to include `image` in `input` on its `opencode.json.template` entries). Update `configs/opencode/oh-my-opencode-slim.json.template` only if agents should use the new model. |
 | `skills.sh` | 04, 05, uninstall | Companion skill install/uninstall helpers for each agent tool (opencode, codex, pi, claude) + directory-based bundle install with per-file drift detection. |
-| `mcp.sh` | 04, 05, uninstall | Merge-safe MCP server registration per tool (opencode `.mcp`, codex `[mcp_servers.*]` sentinel blocks, claude/pi `.mcpServers`); register/unregister/verify; backup-before-write, compare-before-write. |
-| `versions.sh` | bootstrap, 04, 05, update | `show_installed_versions` — component version table for the install summary; bundle pins (`REA_AGENTS_VERSION`, `DRAWIO_MCP_VERSION`, `NODE_MCP_MIN_VERSION`). |
-| `grafana_shots.py` | 07 | Headless Playwright dashboard screenshot capture. |
+| `mcp.sh` | 04, 05, uninstall | Merge-safe MCP server registration per tool (opencode `.mcp.servers`, codex `[mcp_servers.*]` sentinel blocks, claude/pi `.mcpServers`); register/unregister/verify; backup-before-write, compare-before-write. |
+| `versions.sh` | bootstrap, 02, 03a, 03d, 04, 05, update | The versions manifest — every pin with no native home: `SLIM_VERSION` (the slim plugin pin), `OPENCODE_MIN_VERSION` (the opencode floor), bundle pins (`REA_AGENTS_VERSION`, `DRAWIO_MCP_VERSION`, `NODE_MCP_MIN_VERSION`). Docker image tags stay compose-native in `docker-compose.yml` (`compose_image_tag` parses them). `show_installed_versions` — component version table for the install summary; shared `slim_version()` / `compose_image_tag()` getters. |
 
 ---
 
@@ -121,17 +114,22 @@ without any key fail fast with an actionable error.
 
 ### `01_env.sh`
 
-Owns `.env`. For each secret (`LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY`,
-`DB_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`, `PROMETHEUS_RETENTION`), prompts to
+Owns `.env` — the stack's single credential record (every login and
+secret for every component, one organized file). For each secret
+(`LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY`, `DB_PASSWORD`,
+`GRAFANA_ADMIN_PASSWORD`, `PROMETHEUS_RETENTION`), prompts to
 use an auto-generated value or enter a custom one (non-interactive —
 including every bootstrap-dispatched run — defaults to auto-generated; the
 custom-value prompts appear only in standalone interactive runs). On re-run,
-preserves existing secrets (idempotent). Collects the Huawei MaaS API key
+preserves existing secrets (idempotent). The coding-tool virtual keys
+(`OPENCODE/CODEX/CLAUDE_CODE/PI_VIRTUAL_KEY`) are minted by the 03x
+scripts and recorded here; 01 preserves them and never generates them.
+Collects the Huawei MaaS API key
 from the `HUAWEI_MAAS_API_KEY` environment variable, an existing `.env`
 value, or an interactive prompt (bootstrap collects it earlier — see the
-`bootstrap.sh` section). Collects extra keys for load balancing from
-`HUAWEI_MAAS_API_KEY_1..N` / `HUAWEI_MAAS_API_KEY_COUNT` env vars, or a
-prompt in standalone interactive runs.
+`bootstrap.sh` section). Single MaaS key: the upstream rate-limit pool is
+per account per model, so extra keys do not multiply quota; legacy
+multi-key vars in an existing `.env` are dropped on rewrite.
 Configures git hooks to block committing secrets. `--force` regenerates all
 secrets (for key rotation) — except `DB_PASSWORD`, which is kept when the
 postgres volume `litellm_postgres_data` exists (the volume keeps its
@@ -139,8 +137,8 @@ first-init password; a rotated one could never authenticate).
 
 ### `02_litellm.sh`
 
-Generates `configs/litellm/config.yaml` from `.env` — N deployments per model
-per format (dual OpenAI + Anthropic), 4N total. Checks ports 4000/5432/9090/
+Generates `configs/litellm/config.yaml` from `.env` and the `models.sh` catalog (emitted inline) — one deployment per model
+per format (dual OpenAI + Anthropic), 2 per model, 4 total. Checks ports 4000/5432/9090/
 3000 are free. Logs the image versions being deployed, then runs
 `docker compose up -d` (LiteLLM + PostgreSQL + Prometheus + Grafana).
 Waits up to 180s for LiteLLM to become healthy (big-version upgrades run
@@ -155,14 +153,19 @@ nothing, and skips prereq installs and MaaS key validation).
 
 ### `03a_opencode.sh`
 
-Installs the opencode binary (via curl, output filtered with `run_filtered`),
-the oh-my-opencode-slim plugin (v3.0.7, via bunx — 2 presets, 8 agents, output
-filtered to suppress GitHub star prompts), mints a virtual key (alias
-"opencode"), and writes `~/.config/opencode/opencode.json` +
-`oh-my-opencode-slim.json`. Supports `--virtual-key=` and `--dry-run`.
-Also ensures `OPENCODE_ENABLE_EXA=1` (built-in websearch, EXA-backed, no
-API key required) and `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS=true`
-(slim v3 background orchestration) are set in `~/.bashrc`.
+Installs the opencode v2 binary from https://opencode.ai/v2/install (via curl,
+output filtered with `run_filtered`; floor `OPENCODE_MIN_VERSION` 2.3.0, derived
+from slim's `engines.opencode` — an older installed binary is upgraded in place),
+the oh-my-opencode-slim plugin (v3.0.9, via `bunx oh-my-opencode-slim@3.0.9
+install --no-tui` — 2 presets, 8 agents; the installer owns the `plugins` entry
+in `opencode.json`, and the repo template carries no plugin pin), mints a virtual
+key (alias "opencode"), and writes `~/.config/opencode/opencode.json` (v2 shape:
+`agents.<id>.disabled`, an ordered `permissions` array, `websearch.provider:
+"tinyfish"`, and MCP servers under `mcp.servers`) + `oh-my-opencode-slim.json`.
+Supports `--virtual-key=` and `--dry-run`. It also strips the two legacy opencode
+env exports (built-in websearch and background subagents) from `~/.bashrc` —
+both are gone in v2 (tinyfish is the zero-key websearch default; background
+subagents are native).
 
 ### `03b_codex.sh`
 
@@ -183,11 +186,14 @@ The settings block also makes Claude Code **recognize** the gateway's
 as `modelOverrides` values — unknown `claude-*` IDs hit the
 unrecognized-model path (per-session warnings, version-dependent refusals).
 `03c` anchors each gateway ID to a `[1m]`-suffixed known Anthropic ID
-(`claude-sonnet-4-5[1m]` → `claude-glm-5.3`,
+(`claude-sonnet-5-5[1m]` → `claude-glm-5.3`,
 `claude-haiku-4-5[1m]` → `claude-deepseek-v4.1-flash-1017`), adds
 `modelPicker` rows so `/model` lists the gateway models under their own
 labels, repoints the `opus`/`sonnet`/`haiku` aliases at the gateway models
-via `ANTHROPIC_DEFAULT_*_MODEL`, and enables gateway model discovery.
+via `ANTHROPIC_DEFAULT_*_MODEL`, authenticates with
+`ANTHROPIC_AUTH_TOKEN` (Bearer — the prescribed gateway credential),
+pins updates off (`DISABLE_AUTOUPDATER=1` — deliberate updates only),
+and enables gateway model discovery.
 Requests always carry the gateway's model IDs; the Anthropic anchors only
 feed Claude Code's client-side metadata (context window, capability
 defaults). Re-runs merge-preserve user-added env vars, `modelOverrides`
@@ -212,11 +218,22 @@ pointing to the proxy via OpenAI Chat Completions API). Supports
 ### `04_skills_mcps.sh`
 
 Installs the **companion skill** plus two optional **agent tool bundles**
-into each detected coding agent (opencode, codex, claude, pi). Standalone
-interactive runs show a numbered menu (all bundles default-on, comma combos
+into each detected coding agent (opencode, codex, claude, pi) — the
+opt-in installer: under the lean-all default no tool carries external
+bundles until this script installs them. Standalone
+interactive runs show a numbered menu (all bundles pre-selected,
+comma combos
 allowed, scope summary + confirm); `--yes`/non-interactive runs — including
 every bootstrap-dispatched run — install with defaults (opt out via
 bootstrap's `--no-skill` / `--no-bundles`).
+
+**`--remove`** is the other half of the bundle lifecycle: per-tool,
+per-bundle removal (`--remove --rea --tool=codex`). The interactive
+remove menu defaults to `[none]` — removal is opt-in per bundle;
+non-interactive runs need explicit `--skill`/`--rea`/`--drawio`.
+`--purge` additionally removes the shared npm globals (only when no
+tool still registers the bundle). `uninstall.sh --bundles` remains the
+whole-stack teardown.
 
 - **Companion skill** — this repo's SKILL.md (gateway operations guidance).
   Failure is a hard error (status quo).
@@ -246,7 +263,8 @@ ones (used by `update.sh`).
 
 Flags: `--dry-run`, `--no-skill`, `--no-rea`, `--no-drawio`, `--yes`,
 `--refresh-only`, `--strict`, `--skip-opencode`, `--skip-codex`,
-`--skip-claude-code`, `--skip-pi`.
+`--skip-claude-code`, `--skip-pi`, `--remove [--skill] [--rea]
+[--drawio] [--tool=LIST] [--purge]`.
 
 Skill locations:
 - opencode: `~/.config/opencode/skills/<name>/SKILL.md`
@@ -261,40 +279,28 @@ Skill locations:
 
 Validates all installed components in sections A–H:
 `.env` completeness, Docker services, LiteLLM health + config, Prometheus +
-Grafana, each tool's config + API smoke test, and (section H) agent tool
+Grafana, each tool's config + API smoke test, cross-tool key isolation
+(section G), and (section H) agent tool
 bundles — Node version used by MCP registrations, REA + drawio registrations
 per tool, bundle skills, config permissions, TOML parse, and `rea doctor`.
-Absent bundles warn (optional); installed-but-broken bundles fail.
+Absent bundles are notes (optional — the lean default); installed-but-broken bundles fail.
 Supports `--dry-run`,
 `--litellm-only`/`--opencode-only`/`--codex-only`/`--claude-code-only`/`--pi-only`
 (scoped), `--skip-opencode`/`--skip-codex`/`--skip-claude-code`/`--skip-pi`
 (additive), and `--skip-bundles`.
 
-### `06_backup.sh`
+### `06_backup.sh` (removed)
 
-Maintenance script (like `update.sh`) — not part of the install pipeline.
-Dumps the LiteLLM PostgreSQL database (spend history, virtual keys,
-budgets) to `backups/litellm_YYYYmmdd_HHMMSS.sql`, chmod 600, pruned to
-the newest 10 (`--keep N`). `docker compose down -v` destroys the
-database volume — run this first.
+Removed for leanness (2026-12-18): the database is reproducible state —
+virtual keys re-mint in seconds via a 03x re-run, spend history is
+already bounded to 30 days by LiteLLM's retention job, and the admin
+account re-creates via `/user/update`. To preserve data before a
+`docker compose down -v` reset, dump manually:
 
-Flags: `--dry-run`, `--restore FILE` (stops LiteLLM, restores, restarts;
-prompts unless `--yes`), `--keep N`.
-
-`backups/` is gitignored (dumps contain spend history and key hashes) and
-is removed by `uninstall.sh --repo` / `--all`.
-
-### `07_dashboard_shots.sh`
-
-Maintenance script (like `update.sh`) — not part of the install pipeline.
-Captures the rendered Grafana dashboard as PNG screenshots for visual
-verification: `full.png` (entire dashboard) plus `band-NN.png` (1100px
-vertical bands sized for vision-model review) in the output directory.
-
-Flags: `--out=DIR` (default `/tmp/dashboard-shots`), `--dry-run`.
-
-Requires python3 + playwright + chromium (one-time setup:
-`pip3 install --user --break-system-packages playwright && python3 -m playwright install chromium`).
+```bash
+docker compose exec -T db pg_dump --clean --if-exists -U llmproxy litellm > dump.sql
+# restore (into a wiped volume): docker compose exec -T db psql -v ON_ERROR_STOP=1 litellm < dump.sql
+```
 
 ---
 
@@ -327,6 +333,7 @@ section above).
 | Flag | Effect |
 |------|--------|
 | `--force` | Regenerate all immutable secrets (for key rotation). Invalidates existing virtual keys. Keeps `DB_PASSWORD` when the postgres volume exists. |
+| `--dry-run` | Preview the write (fresh vs preserved secrets, the MaaS-key source, the VK records) — no `.env` written, no git hooks, no prerequisite installs. |
 
 ### `04_skills_mcps.sh`
 
@@ -340,6 +347,9 @@ section above).
 | `--refresh-only` | Refresh only already-registered bundles/skills; never add new ones. |
 | `--strict` | Bundle failures exit 1 instead of 3 (default: bundle issues exit 3 — a warning, not a hard failure; see exit codes above). |
 | `--skip-<tool>` | Exclude a tool (`--skip-opencode`, `--skip-codex`, `--skip-claude-code`, `--skip-pi`). |
+| `--remove` | Removal mode: per-tool, per-bundle removal (the other half of the bundle lifecycle). Needs a selection — `--skill`, `--rea`, `--drawio` — or the interactive remove menu (default `[none]`). |
+| `--tool=LIST` | In `--remove` mode: narrow the removal to the listed tools (`--tool=opencode,codex`); default: all detected agents. |
+| `--purge` | In `--remove` mode: also remove the npm globals (`rea-agents`, `@drawio/mcp`) — only when no tool still registers the bundle. |
 
 ### `05_validate.sh`
 
@@ -367,24 +377,12 @@ with anything.
 These control the install when set before running `bootstrap.sh`. When
 absent, the scripts prompt interactively (or error in non-interactive mode).
 
-| Variable | Purpose | Read by |
-|----------|---------|---------|
-| `HUAWEI_MAAS_API_KEY` | Main Huawei MaaS API key (region ap-southeast-1). | `01_env.sh`, `03a_opencode.sh` |
-| `HUAWEI_MAAS_API_KEY_COUNT` | Total number of MaaS keys (1 + extras). | `01_env.sh`, `02_litellm.sh` |
-| `HUAWEI_MAAS_API_KEY_1..N` | Extra MaaS keys for load balancing. | `01_env.sh`, `02_litellm.sh` |
-| `LITELLM_MASTER_KEY` | LiteLLM master key (resolved from env or `.env`). | `03a-03d` via `helpers/keys.sh` |
-| `BIND_ADDRESS` | Docker port bind address (`127.0.0.1` localhost, `0.0.0.0` all interfaces). | docker-compose |
-| `HUAWEI_MAAS_API_BASE` | MaaS OpenAI-compatible API base URL. Auto-set with default. | `02_litellm.sh` |
-| `HUAWEI_MAAS_ANTHROPIC_API_BASE` | MaaS Anthropic-compatible API base URL. Auto-set with default. | `02_litellm.sh` |
-| `OPENCODE_ENABLE_EXA` | Enable opencode built-in websearch (EXA) for custom providers. Set to `1`. | `03a_opencode.sh` |
-| `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS` | Enable slim v3 background orchestration on the opencode v1 host line. Set to `true`. | `03a_opencode.sh` |
-| `LITELLM_UI_USERNAME` / `LITELLM_UI_PASSWORD` | LiteLLM Admin UI login (DB-backed admin account; env-credential login is disabled — the master key cannot sign in to the UI). Account set once via `/user/update` (first UI visit); `01_env.sh` writes the record slot into `.env` (Proxy Auth section, placeholder until filled) and preserves it on re-run. | LiteLLM Admin UI |
+The full environment-variable contract — every variable, who sets it, who
+reads it, format, and rotation risk — is in
+[REFERENCE.md § Key Contract](./REFERENCE.md#key-contract).
 
 All other secrets (`LITELLM_SALT_KEY`, `DB_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`,
 `PROMETHEUS_RETENTION`) are auto-generated by `01_env.sh` and stored in `.env`.
-
-`LITELLM_DISABLE_NO_REDIS_WARNING` is set to `true` in `docker-compose.yml` —
-suppresses the Admin UI "no Redis" banner for our deliberate single-worker setup.
 
 ---
 
@@ -542,7 +540,11 @@ git pull
   `docker compose restart grafana`.
 
 After upgrade, restart opencode if it's running (exit with `/exit` or Ctrl+C,
-start fresh — plugin/preset changes are not hot-reloaded).
+start fresh — plugin/preset changes are not hot-reloaded). A v1→v2 opencode
+upgrade re-runs `./scripts/03a_opencode.sh`, which upgrades the binary in place
+and rewrites the v2 config; existing v1 sessions keep running until restarted.
+After a virtual-key rotation, also restart opencode — a running session's
+subagent spawns carry the key captured at session start.
 
 **Upgrade is complete when `05_validate.sh` exits 0.**
 
@@ -568,6 +570,8 @@ are grouped into two categories:
 ./scripts/update.sh --check      # show version table only
 ./scripts/update.sh --all        # update all with updates available
 ./scripts/update.sh --dry-run    # show what would be updated, no changes
+./scripts/update.sh --no-commit  # apply updates, leave the pin changes uncommitted for review
+./scripts/update.sh --selftest   # run the update decision-logic fixtures (no network, no updates)
 ```
 
 This does NOT touch passwords, API keys, or virtual keys — it updates
@@ -583,12 +587,12 @@ the script automatically pulls and restarts the affected service.
 
 | Flags | What it removes |
 |-------|-----------------|
-| `--tool=opencode` | opencode agent (binary, config, skills, bundle registrations, `.bashrc` entries) |
+| `--tool=opencode` | opencode agent (binary, config, CLI/service state, `~/.cache`/`~/.local/share`/`~/.local/state` opencode dirs, skills, bundle registrations, `.bashrc` entries) |
 | `--tool=opencode,codex` | Subset of agent configs |
 | `--tool=all` | All agent configs |
 | `--bundles` `--tool=<t\|all>` | Remove only REA/drawio bundle artifacts (MCP registrations + skills); binaries/configs intact. |
 | `--docker` | Docker containers + volumes + images |
-| `--repo` | This repo (`.env`, configs, scripts, `backups/` — copy any DB dumps you want to keep elsewhere first) |
+| `--repo` | This repo (`.env`, configs, scripts — copy any `dump.sql` DB dumps you want to keep elsewhere first) |
 | `--all` | Everything above |
 | `--dry-run` | Preview without deleting |
 | `--yes` | Skip confirmation |
@@ -597,6 +601,10 @@ No flags → interactive menu. Configs and `.bashrc` entries are removed.
 Binaries (opencode, codex, claude, pi) and runtimes (bun, pi-node) are
 removed where possible — npm binaries installed with sudo may survive
 (uninstall warns and prints the remaining path; remove those manually).
+opencode's session data (`~/.local/share/opencode`) is prompted — kept
+by default, like the other three tools' session data; `--yes` removes it.
+The `.env` virtual-key records are preserved (the keys survive in the
+DB — a reinstall reuses them).
 
 ```bash
 ./scripts/uninstall.sh --all --dry-run   # preview
@@ -625,17 +633,20 @@ opencode          # or:  codex  or:  claude --bare  or:  pi
 
 ```bash
 opencode
-# Available presets:
-#   LiteLLM-Default     (default — glm-5.3 orchestrator/oracle, deepseek-v4.1-flash-1017 all other agents)
-#   Huawei-MaaS-Default (direct — same agent-model mapping, direct to MaaS)
-# Paste a screenshot (Ctrl-V) — observer reads it and reports back structured observations
 ```
+
+Two presets ship — `LiteLLM-Default` (default, proxied) and
+`Huawei-MaaS-Default` (direct to MaaS). The preset and agent→model mapping is
+in [REFERENCE.md § Presets](./REFERENCE.md#presets) and
+[§ Agent → Model Mapping](./REFERENCE.md#agent--model-mapping). Paste a
+screenshot (Ctrl-V) to route it to the observer agent.
 
 If opencode was already running, exit it first (`/exit` or Ctrl+C).
 
-Websearch is enabled by default — the built-in EXA-backed tool requires no
-API key. The `"permission": {"websearch": "allow"}` entry in `opencode.json`
-and `OPENCODE_ENABLE_EXA=1` in the environment activate it for custom providers.
+Websearch is enabled by default — tinyfish is the zero-key provider
+(`websearch: {provider: "tinyfish"}` in `opencode.json`), allowed by the ordered
+`permissions` array entry `{action: "websearch", resource: "*", effect: "allow"}`.
+A paid provider (exa/tavily/firecrawl/parallel) can be added later via its env var.
 
 ### Using Codex CLI
 
@@ -663,67 +674,40 @@ pi
 
 ### Monitoring
 
-- **Grafana:** `http://127.0.0.1:3000` — 44-panel dashboard (7 row headers +
-  37 visualization panels). Login: admin / your Grafana password from .env.
+- **Grafana:** `http://127.0.0.1:3000` — 43-panel dashboard (7 row headers +
+  36 visualization panels). Login: admin / your Grafana password from .env.
   7 sections: At-a-glance, Errors & Health, Rate Limits & Capacity, Latency,
   Tokens, Cache, Cost & Budget. Time window selectable (default 1h).
 - **LiteLLM Admin UI:** `http://127.0.0.1:4000/ui` — view deployments, virtual
   keys, spend, budgets. Login: the admin account you create once via the UI's
   `/user/update` (e.g. `admin@localhost.dev`) — record its password in `.env`
-  as `LITELLM_UI_PASSWORD` (Proxy Auth section; placeholder until filled).
+  as `LITELLM_UI_PASSWORD` (LiteLLM Gateway section; placeholder until filled).
   Env-credential login is disabled; the master key cannot sign in to the UI.
+  Note: on first login the dashboard **forces a password change** (admin-set
+  passwords are flagged "temporary" — "Your password must be changed before
+  you can use the dashboard"). After changing it, update the
+  `LITELLM_UI_PASSWORD` record in `.env` to match (the DB hash is
+  authoritative; `.env` is the record).
 - **Prometheus:** `http://127.0.0.1:9090` — raw metrics.
 
 ### Remote Access
 
-All ports bind to `127.0.0.1` by default (localhost only). Two ways to access
-from another machine (e.g. your laptop when the stack runs on a VM):
-
-**Option A — SSH port forwarding (recommended, no config change):**
-
-```bash
-ssh -L 4000:127.0.0.1:4000 -L 3000:127.0.0.1:3000 -L 9090:127.0.0.1:9090 user@vm
-```
-
-Then open `http://localhost:4000/ui` and `http://localhost:3000` on your
-local machine. Traffic is encrypted via SSH. No ports exposed to the network.
-
-**Option B — Bind to all interfaces (direct access, less secure):**
-
-```bash
-# In .env:
-BIND_ADDRESS="0.0.0.0"
-
-# Restart:
-docker compose up -d
-```
-
-Then access via `http://<vm-ip>:4000/ui` and `http://<vm-ip>:3000` from any
-machine on the network. Ensure firewall rules limit access (e.g. security
-group, `ufw allow from <your-ip> to any port 4000`).
+All ports bind to `127.0.0.1` by default. For SSH port forwarding (recommended)
+and binding to all interfaces, see
+[REFERENCE.md § Remote Access](./REFERENCE.md#remote-access).
 
 ### Services
 
-| Service | URL | Auth | Purpose |
-|---------|-----|------|---------|
-| LiteLLM Proxy | `http://127.0.0.1:4000` | Virtual key | API gateway |
-| LiteLLM Admin UI | `http://127.0.0.1:4000/ui` | DB-backed admin account (created via /user/update) | View keys, spend, deployments |
-| Grafana Dashboard | `http://127.0.0.1:3000` | admin password (from .env) | 44-panel observability dashboard |
-| Prometheus | `http://127.0.0.1:9090` | None | Metrics storage |
-| PostgreSQL | `db:5432` (compose network only — port not published; host access via `docker compose exec db psql`) | — | LiteLLM database |
+Service URLs, auth, and purposes are catalogued in
+[REFERENCE.md § Endpoints](./REFERENCE.md#endpoints); observability services
+are in [§ Observability](./REFERENCE.md#observability).
 
 ### Coding Tools
 
-| Tool | Activate | API Format | Config location |
-|------|----------|------------|-----------------|
-| opencode | `opencode` | OpenAI Chat Completions | `~/.config/opencode/opencode.json` |
-| Codex CLI | `codex` | OpenAI Responses (bridged) | `~/.codex/config.toml` |
-| Claude Code CLI | `claude --bare` | Anthropic Messages | `~/.claude/settings.json` |
-| Pi agent | `pi` | OpenAI Chat Completions | `~/.pi/agent/models.json` |
-
-Each tool gets its own virtual key with unlimited budget and access to all
-models. opencode also gets 2 presets and 8 agents via the
-oh-my-opencode-slim plugin.
+Per-tool activation commands, API formats, and config locations are in
+[REFERENCE.md § Endpoints](./REFERENCE.md#endpoints). Each tool gets its own
+virtual key with unlimited budget and access to all models; opencode also gets
+2 presets and 8 agents via the oh-my-opencode-slim plugin.
 
 ### Install Modes
 

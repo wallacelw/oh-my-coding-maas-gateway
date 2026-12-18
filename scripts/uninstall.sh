@@ -151,9 +151,15 @@ if [ "$BUNDLES_ONLY" = true ]; then
   if [ "$REMOVE_OPENCODE" = true ] && [ "$REMOVE_CODEX" = true ] && [ "$REMOVE_CLAUDE" = true ] && [ "$REMOVE_PI" = true ]; then
     if [ "$DRY_RUN" = true ]; then
       log_dim "  Would run: rea uninstall (global) + npm uninstall -g rea-agents @drawio/mcp"
+      log_dim "  Would remove: ~/.agents/skills/reverse-engineer-anything (shared REA skill; empty parent dir)"
     else
       command -v rea &>/dev/null && { timeout 120 rea uninstall 2>/dev/null || true; } || true
       command -v npm &>/dev/null && npm uninstall -g rea-agents @drawio/mcp 2>/dev/null || true
+      # Belt-and-braces (mirrors the full-uninstall path below): rea
+      # uninstall normally covers this, but the dir orphans when the rea
+      # binary is already gone. remove_path no-ops when absent.
+      remove_path "$HOME/.agents/skills/reverse-engineer-anything" "shared REA skill"
+      rmdir "$HOME/.agents/skills" 2>/dev/null || true
     fi
   fi
   # NodeSource Node is intentionally left installed — it is a shared runtime.
@@ -312,23 +318,61 @@ if [ "$REMOVE_OPENCODE" = true ]; then
   remove_path "$HOME/.config/opencode/opencode.json" "config"
   remove_path "$HOME/.config/opencode/oh-my-opencode-slim.json" "slim plugin config"
   remove_path "$HOME/.config/opencode/.oh-my-opencode-slim" "slim plugin state"
+  # v2 replaces tui.json with cli.json — remove both (legacy tui.json[c] may
+  # still linger from a v1 install), plus the service state file.
+  remove_path "$HOME/.config/opencode/cli.json" "CLI state"
+  remove_path "$HOME/.config/opencode/service.json" "service state"
   remove_path "$HOME/.config/opencode/tui.json" "TUI state"
   remove_path "$HOME/.config/opencode/tui.jsonc" "TUI state"
   remove_glob "$HOME/.config/opencode/tui.json.bak*" "TUI state backup"
+  remove_glob "$HOME/.config/opencode/cli.json.bak*" "CLI state backup"
   remove_path "$HOME/.config/opencode/package.json" "plugin manifest"
   remove_path "$HOME/.config/opencode/package-lock.json" "plugin lockfile"
   remove_glob "$HOME/.config/opencode/opencode.json.bak.*" "config backup"
   remove_glob "$HOME/.config/opencode/opencode.json.bak" "config backup"
   remove_glob "$HOME/.config/opencode/oh-my-opencode-slim.json.bak.*" "slim config backup"
   remove_glob "$HOME/.config/opencode/oh-my-opencode-slim.json.bak" "slim config backup"
+  # v2 runtime footprint: cache (bin/, npm/), data (opencode.db, storage/,
+  # repos/, log/) and local state dirs.
+  remove_path "$HOME/.cache/opencode" "cache"
+  # Session data (sessions, storage, the local DB): prompted like bun —
+  # the other three tools preserve their session data on uninstall, and
+  # silent deletion is data loss. --yes (SKIP_CONFIRM) or AUTO_YES removes
+  # (full-uninstall intent); AUTO_YES alone never reaches here in
+  # standalone runs (bootstrap exports it, uninstall doesn't set it).
+  if [ -d "$HOME/.local/share/opencode" ]; then
+    if [ "$DRY_RUN" = true ]; then
+      log_dim "  Would prompt: Remove opencode session data at ~/.local/share/opencode? (kept by default)"
+    elif [ "${SKIP_CONFIRM:-false}" = true ] || [ "${AUTO_YES:-false}" = true ]; then
+      rm -rf "$HOME/.local/share/opencode"
+      log_ok "Removed session data: $HOME/.local/share/opencode/"
+    elif is_interactive && prompt_yesno "Remove opencode session data at ~/.local/share/opencode? (sessions + storage — kept by default)" n; then
+      rm -rf "$HOME/.local/share/opencode" && log_ok "Removed session data: $HOME/.local/share/opencode/"
+    else
+      log_dim "Keeping session data: $HOME/.local/share/opencode/ (default — remove manually if wanted)"
+    fi
+  fi
+  remove_path "$HOME/.local/state/opencode" "local state"
   if [ "$DRY_RUN" = true ]; then
     log_dim "  Would remove: $HOME/.opencode/ (binary)"
-    log_dim "  Would remove: $HOME/.bun/ (runtime)"
     log_dim "  Would remove: $HOME/.config/opencode/node_modules/ (plugin deps — prompted)"
   else
     [ -d "$HOME/.opencode" ] && rm -rf "$HOME/.opencode" && log_ok "Removed binary: $HOME/.opencode/"
+    # Bun runtime: installed by the pipeline (03a prereq) for slim's bunx.
+    # Prompted like node_modules — it may serve other bun projects.
+    # (--yes/AUTO_YES proceeds: full-uninstall intent.)
+    if [ -d "$HOME/.bun" ]; then
+      if [ "${SKIP_CONFIRM:-false}" = true ] || [ "${AUTO_YES:-false}" = true ]; then
+        rm -rf "$HOME/.bun"
+        log_ok "Removed bun runtime: $HOME/.bun/"
+      elif is_interactive && prompt_yesno "Remove bun runtime (~/.bun)? (installed for slim's bunx — may be used by other projects)" n; then
+        rm -rf "$HOME/.bun" && log_ok "Removed bun runtime: $HOME/.bun/"
+      else
+        log_dim "Keeping bun runtime: $HOME/.bun/ (no other opencode component uses it)"
+      fi
+    fi
     if [ -d "$HOME/.config/opencode/node_modules" ]; then
-      if [ "${AUTO_YES:-false}" = true ]; then
+      if [ "${SKIP_CONFIRM:-false}" = true ] || [ "${AUTO_YES:-false}" = true ]; then
         rm -rf "$HOME/.config/opencode/node_modules"
         log_ok "Removed plugin deps: $HOME/.config/opencode/node_modules/"
       elif is_interactive && prompt_yesno "Remove opencode plugin node_modules? (may be used by other opencode projects)" n; then
@@ -337,18 +381,7 @@ if [ "$REMOVE_OPENCODE" = true ]; then
         log_dim "Keeping plugin deps: $HOME/.config/opencode/node_modules/ (may be used by other opencode projects)"
       fi
     fi
-    if [ -d "$HOME/.bun" ]; then
-      if [ "${AUTO_YES:-false}" = true ]; then
-        rm -rf "$HOME/.bun"
-        log_ok "Removed bun runtime: $HOME/.bun/"
-      elif is_interactive && prompt_yesno "Remove bun runtime? (may break other bun projects)" n; then
-        rm -rf "$HOME/.bun" && log_ok "Removed runtime: $HOME/.bun/"
-      else
-        log_dim "Keeping bun runtime: $HOME/.bun/ (may be used by other projects)"
-      fi
-    fi
     # Clean .bashrc entries
-    remove_bashrc_section "^# bun$"
     remove_bashrc_section "^# opencode$"
     remove_bashrc_section "Enable opencode built-in websearch"
     remove_bashrc_section "Enable slim v3 background orchestration"
@@ -443,7 +476,7 @@ if [ "$REMOVE_PI" = true ]; then
   remove_bashrc_block ".pi/agent/bin"
   # Also remove pi-managed Node.js if present
   if [ "$DRY_RUN" != true ] && [ -d "$HOME/.local/share/pi-node" ]; then
-    if [ "${AUTO_YES:-false}" = true ]; then
+    if [ "${SKIP_CONFIRM:-false}" = true ] || [ "${AUTO_YES:-false}" = true ]; then
       rm -rf "$HOME/.local/share/pi-node"
       log_ok "Removed pi-managed Node.js: $HOME/.local/share/pi-node/"
       remove_bashrc_block "pi-node"

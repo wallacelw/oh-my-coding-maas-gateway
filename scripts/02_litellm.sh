@@ -11,8 +11,8 @@ set -euo pipefail
 #                ports are free, and deploy the Docker Compose stack
 #                (LiteLLM + PostgreSQL + Prometheus + Grafana). Waits for
 #                LiteLLM to become healthy.
-# Inputs:        .env (HUAWEI_MAAS_API_KEY_0..N, HUAWEI_MAAS_API_KEY_COUNT,
-#                HUAWEI_MAAS_API_BASE, HUAWEI_MAAS_ANTHROPIC_API_BASE)
+# Inputs:        .env (HUAWEI_MAAS_API_KEY, HUAWEI_MAAS_API_BASE,
+#                HUAWEI_MAAS_ANTHROPIC_API_BASE)
 # Outputs:       configs/litellm/config.yaml, running Docker Compose stack
 # Standalone:    yes — ./scripts/02_litellm.sh
 # ──────────────────────────────────────────────────────────────────────────────
@@ -25,9 +25,10 @@ CONFIG_FILE="$PROJECT_DIR/configs/litellm/config.yaml"
 source "$SCRIPT_DIR/helpers/prereqs.sh"
 source "$SCRIPT_DIR/helpers/common.sh"
 source "$SCRIPT_DIR/helpers/models.sh"
+source "$SCRIPT_DIR/helpers/versions.sh"
 
 # ── Parse args ──
-ROUTING_STRATEGY="usage-based-routing-v2"
+ROUTING_STRATEGY="simple-shuffle"
 DRY_RUN=false
 for arg in "$@"; do
   case "$arg" in
@@ -111,31 +112,29 @@ if [ ! -f "$ENV_FILE" ]; then
 fi
 source_env "$PROJECT_DIR"
 
-# ── Determine key count ──
-KEY_COUNT="${HUAWEI_MAAS_API_KEY_COUNT:-1}"
-if ! [[ "$KEY_COUNT" =~ ^[0-9]+$ ]]; then
-  log_error "HUAWEI_MAAS_API_KEY_COUNT must be a positive integer. Got: $KEY_COUNT"
-  exit 1
-fi
-if [ "$KEY_COUNT" -lt 1 ]; then
-  log_error "HUAWEI_MAAS_API_KEY_COUNT must be >= 1. Got: $KEY_COUNT"
-  exit 1
-fi
+# ── Fail fast on endpoint base vars ──
+# The emitted config references these via os.environ/ indirection; an unset
+# var deploys a config whose deployments resolve an empty base (the key
+# pre-flight below would still validate against the hardcoded fallback and
+# pass, masking the gap).
+for base_var in HUAWEI_MAAS_API_BASE HUAWEI_MAAS_ANTHROPIC_API_BASE; do
+  if [ -z "${!base_var:-}" ]; then
+    log_error "$base_var is not set. Add it to .env (run scripts/01_env.sh) — the LiteLLM config references it via os.environ/."
+    exit 1
+  fi
+done
 
-# ── Validate all keys exist ──
+# ── Validate the MaaS key ──
 if [ "$DRY_RUN" != true ]; then
-  for i in $(seq 0 $((KEY_COUNT - 1))); do
-    VAR="HUAWEI_MAAS_API_KEY_$i"
-    VAL="${!VAR:-}"
-    if [ -z "$VAL" ]; then
-      log_error "$VAR is not set in .env. Each key must be present."
-      exit 1
-    fi
-    if echo "$VAL" | grep -qi 'change-me\|replace\|xxx'; then
-      log_error "$VAR still has a placeholder value."
-      exit 1
-    fi
-  done
+  MAAS_KEY_VAL="${HUAWEI_MAAS_API_KEY:-}"
+  if [ -z "$MAAS_KEY_VAL" ]; then
+    log_error "HUAWEI_MAAS_API_KEY is not set in .env. Run scripts/01_env.sh."
+    exit 1
+  fi
+  if echo "$MAAS_KEY_VAL" | grep -qi 'change-me\|replace\|xxx'; then
+    log_error "HUAWEI_MAAS_API_KEY still has a placeholder value."
+    exit 1
+  fi
 else
   log_dim "Dry-run: skipping MaaS key presence checks"
 fi
@@ -143,16 +142,13 @@ fi
 # ── Model catalog ──
 # (Sourced from helpers/models.sh)
 MODEL_COUNT=${#MODELS[@]}
-TOTAL_DEPLOYMENTS=$((KEY_COUNT * MODEL_COUNT * 2))
+TOTAL_DEPLOYMENTS=$((MODEL_COUNT * 2))
 
-# ── Backup existing config (skipped in dry-run — no side effects) ──
+# ── Config generation target ──
+# BACKUP is set only when the generated config differs from the live one
+# (compare-before-write below) — an unchanged rerun creates no backup and
+# rewrites nothing, killing identical config.yaml.bak.* churn.
 BACKUP=""
-if [ "$DRY_RUN" != true ]; then
-  BACKUP=$(backup_with_prune "$CONFIG_FILE")
-  if [ -n "$BACKUP" ]; then
-    log_info "Backed up existing config to $(basename "$BACKUP")"
-  fi
-fi
 
 # Look up off-peak pricing for a model from OFF_PEAK_PRICING array
 get_off_peak_pricing() {
@@ -185,100 +181,150 @@ supports_vision() {
   return 1
 }
 
+# Check if a model's upstream supports assistant prefill
+supports_assistant_prefill() {
+  local model="$1"
+  for m in "${ASSISTANT_PREFILL_MODELS[@]}"; do
+    [ "$m" = "$model" ] && return 0
+  done
+  return 1
+}
+
 # ── Validate catalog before generating config ──
 if ! validate_catalog; then
   log_error "Model catalog validation failed — fix models.sh before proceeding"
   exit 1
 fi
 
+# ── Branding ──
+# Huawei logo (Wikipedia-hosted render): Admin UI chrome (ui_theme_config)
+# AND the per-model provider icon (model_info.logo_url — the UI derives
+# icons from the model-string prefix, huawei_maas has no shipped icon, and
+# logo_url is the supported per-model override; see the 1c review dossier).
+HUAWEI_LOGO_URL="https://upload.wikimedia.org/wikipedia/en/thumb/0/04/Huawei_Standard_logo.svg/3840px-Huawei_Standard_logo.svg.png"
+
 # ── Generate config ──
 
-# emit_deployment <model_entry> <key_idx> <name_prefix> <provider_prefix> <api_base_env> <bridge>
-# Emits one LiteLLM deployment block. bridge="true" adds use_chat_completions_api (OpenAI only).
+# emit_deployment <model_entry> <name_prefix> <provider_prefix> <api_base_env> <bridge>
+# Emits one LiteLLM deployment block. bridge="true" adds use_chat_completions_api
+# (OpenAI format only): the documented /v1/responses → /chat/completions bridge —
+# Responses-API clients (Codex CLI) get converted to /chat/completions, the only
+# upstream format huawei_maas supports. Inert for chat-completions clients.
 emit_deployment() {
-  local model_entry="$1" i="$2" name_prefix="$3" provider_prefix="$4" api_base_env="$5" bridge="$6"
+  local model_entry="$1" name_prefix="$2" provider_prefix="$3" api_base_env="$4" bridge="$5"
   local model_name tpm rpm max_tokens max_input max_output input_cost output_cost cache_read_cost cache_creation_cost OFF_PEAK op_hours op_input op_output op_cache
   IFS=':' read -r model_name tpm rpm max_tokens max_input max_output input_cost output_cost cache_read_cost cache_creation_cost <<< "$model_entry"
 
-  if [ "$KEY_COUNT" -gt 1 ]; then
-    echo "  # ── deployment $i (key _${i}) ──"
-  fi
   echo "  - model_name: ${name_prefix}${model_name}"
   echo "    litellm_params:"
   echo "      model: ${provider_prefix}${model_name}"
   echo "      api_base: os.environ/${api_base_env}"
-  echo "      api_key: os.environ/HUAWEI_MAAS_API_KEY_$i"
+  echo "      api_key: os.environ/HUAWEI_MAAS_API_KEY"
   if [ "$bridge" = "true" ]; then
     echo "      use_chat_completions_api: true"
   fi
   echo "      tpm: $tpm"
   echo "      rpm: $rpm"
-  echo "    model_info:"
-  echo "      max_tokens: $max_tokens"
-  echo "      max_input_tokens: $max_input"
-  echo "      max_output_tokens: $max_output"
-  echo "      input_cost_per_token: $input_cost"
-  echo "      output_cost_per_token: $output_cost"
-  if [ "${cache_read_cost:-0}" != "0" ]; then
-    echo "      cache_read_input_token_cost: $cache_read_cost"
-  fi
-  if [ "${cache_creation_cost:-0}" != "0" ]; then
-    echo "      cache_creation_input_token_cost: $cache_creation_cost"
-  fi
-  # Off-peak pricing (if configured for this model)
-  OFF_PEAK=$(get_off_peak_pricing "$model_name") || true
-  if [ -n "$OFF_PEAK" ]; then
-    IFS='|' read -r op_hours op_input op_output op_cache <<< "$OFF_PEAK"
-    echo "      off_peak_pricing:"
-    echo "        hours_utc: \"$op_hours\""
-    echo "        input_cost_per_token: $op_input"
-    echo "        output_cost_per_token: $op_output"
-    if [ "${op_cache:-0}" != "0" ]; then
-      echo "        cache_read_input_token_cost: $op_cache"
+  # model_info: only the Anthropic-format (claude-*) passthrough needs
+  # pricing/limits/capability declarations — LiteLLM does not know
+  # "custom_openai/<model>" so those must be declared manually. The OpenAI-format
+  # deployments use the native huawei_maas/<model> provider, whose cost-map
+  # entry supplies pricing, limits, capabilities, and off-peak pricing —
+  # their model_info carries ONLY the display logo_url (the Admin UI derives
+  # the provider icon from the model-string prefix; huawei_maas and
+  # custom_openai have no shipped icon, so without the override the row shows
+  # a generic letter avatar).
+  # The claude-* deployments use custom_openai/ + the native /v1/messages
+  # passthrough opt-in (supported_endpoints containing /v1/messages):
+  # LiteLLM forwards the Anthropic body UNCHANGED to {api_base}/v1/messages
+  # instead of translating — cache_control breakpoints survive the wire
+  # (MaaS's anthropic endpoint honors explicit system-block prefix caching
+  # for >= ~2048-token prefixes; the anthropic/ SDK transform strips them —
+  # council-verified 2026-12-16). cache_control_ttl keeps Anthropic
+  # cache_control extensions intact (empirically required on 1.113.2).
+  # use_chat_completions_api above is unrelated: it is the Responses-API
+  # bridge, not a model_info substitute.
+  if [ "$provider_prefix" = "custom_openai/" ]; then
+    echo "    model_info:"
+    echo "      logo_url: \"$HUAWEI_LOGO_URL\""
+    echo "      supported_endpoints: [\"/v1/chat/completions\", \"/v1/messages\"]"
+    echo "      cache_control_ttl: true"
+    echo "      max_tokens: $max_tokens"
+    echo "      max_input_tokens: $max_input"
+    echo "      max_output_tokens: $max_output"
+    echo "      input_cost_per_token: $input_cost"
+    echo "      output_cost_per_token: $output_cost"
+    if [ "${cache_read_cost:-0}" != "0" ]; then
+      echo "      cache_read_input_token_cost: $cache_read_cost"
     fi
-  fi
-  # Capability flags and metadata
-  echo "      mode: chat"
-  echo "      supports_function_calling: true"
-  if [ "${cache_read_cost:-0}" != "0" ]; then
-    echo "      supports_prompt_caching: true"
+    if [ "${cache_creation_cost:-0}" != "0" ]; then
+      echo "      cache_creation_input_token_cost: $cache_creation_cost"
+    fi
+    # Off-peak pricing (if configured for this model)
+    OFF_PEAK=$(get_off_peak_pricing "$model_name") || true
+    if [ -n "$OFF_PEAK" ]; then
+      IFS='|' read -r op_hours op_input op_output op_cache <<< "$OFF_PEAK"
+      echo "      off_peak_pricing:"
+      echo "        hours_utc: \"$op_hours\""
+      echo "        input_cost_per_token: $op_input"
+      echo "        output_cost_per_token: $op_output"
+      if [ "${op_cache:-0}" != "0" ]; then
+        echo "        cache_read_input_token_cost: $op_cache"
+      fi
+    fi
+    # Capability flags and metadata
+    echo "      mode: chat"
+    echo "      supports_function_calling: true"
+    if [ "${cache_read_cost:-0}" != "0" ]; then
+      echo "      supports_prompt_caching: true"
+    else
+      echo "      supports_prompt_caching: false"
+    fi
+    if supports_reasoning "$model_name"; then
+      echo "      supports_reasoning: true"
+    else
+      echo "      supports_reasoning: false"
+    fi
+    if supports_vision "$model_name"; then
+      echo "      supports_vision: true"
+    else
+      echo "      supports_vision: false"
+    fi
+    # Assistant prefill: emitted only when supported (mirrors the native
+    # huawei_maas cost-map rows; absent = false)
+    if supports_assistant_prefill "$model_name"; then
+      echo "      supports_assistant_prefill: true"
+    fi
+    echo "      description: \"$model_name on Huawei Cloud MaaS\""
+    echo "      organization: Huawei Cloud"
   else
-    echo "      supports_prompt_caching: false"
+    # Display-only override for the native deployments (see the comment
+    # above): pricing/limits still come from the cost map — the merge in
+    # /v2/model/info preserves custom keys and stamps cost-map fields.
+    echo "    model_info:"
+    echo "      logo_url: \"$HUAWEI_LOGO_URL\""
   fi
-  if supports_reasoning "$model_name"; then
-    echo "      supports_reasoning: true"
-  else
-    echo "      supports_reasoning: false"
-  fi
-  if supports_vision "$model_name"; then
-    echo "      supports_vision: true"
-  else
-    echo "      supports_vision: false"
-  fi
-  echo "      description: \"$model_name on Huawei Cloud MaaS\""
-  echo "      organization: Huawei Cloud"
   echo ""
 }
 
-# In dry-run, render to a temp file — the live config is bind-mounted into
-# the running LiteLLM container and must not be touched.
-if [ "$DRY_RUN" = true ]; then
-  CONFIG_OUT=$(mktemp)
-else
-  CONFIG_OUT="$CONFIG_FILE"
-fi
+# Render to a temp file first: dry-run diffs it against the live config and
+# discards it; a real run compares then either leaves the live config
+# byte-identical (no backup, no rewrite) or backs it up and replaces it. The
+# live config is bind-mounted into the running LiteLLM container.
+CONFIG_OUT=$(mktemp)
+trap 'rm -f "$CONFIG_OUT"' EXIT
 
 {
   echo "model_list:"
   echo ""
-  echo "  # ───────── Huawei MaaS OpenAI Models (${KEY_COUNT} deployment(s) per model, ${KEY_COUNT} * ${MODEL_COUNT} total) ───────────"
-  echo "  # (Anthropic section below adds an equal batch — total: 2 * ${KEY_COUNT} * ${MODEL_COUNT})"
+  echo "  # ───────── Huawei MaaS OpenAI Models (1 deployment per model, ${MODEL_COUNT} total) ───────────"
+  echo "  # (Anthropic section below adds an equal batch — total: 2 × ${MODEL_COUNT})"
+  echo "  # Each deployment declares the full account-scoped pool (RPM/TPM per"
+  echo "  # model per account — shared across keys and endpoints; see models.sh)."
   echo ""
 
   for model_entry in "${MODELS[@]}"; do
-    for i in $(seq 0 $((KEY_COUNT - 1))); do
-      emit_deployment "$model_entry" "$i" "" "openai/" "HUAWEI_MAAS_API_BASE" "true"
-    done
+    emit_deployment "$model_entry" "" "huawei_maas/" "HUAWEI_MAAS_API_BASE" "true"
   done
 
   echo ""
@@ -287,12 +333,12 @@ fi
   echo "  # Prefixed with claude- to avoid routing conflicts with OpenAI deployments"
   echo "  # (LiteLLM routes by model_name; same name for both formats causes"
   echo "  #  /v1/messages to sometimes hit the OpenAI deployment, losing content)"
+  echo "  # Shares the account-scoped RPM/TPM pool with the OpenAI deployment of"
+  echo "  # the same model — simultaneous max use of both formats can exceed it."
   echo ""
 
   for model_entry in "${MODELS[@]}"; do
-    for i in $(seq 0 $((KEY_COUNT - 1))); do
-      emit_deployment "$model_entry" "$i" "claude-" "anthropic/" "HUAWEI_MAAS_ANTHROPIC_API_BASE" "false"
-    done
+    emit_deployment "$model_entry" "claude-" "custom_openai/" "HUAWEI_MAAS_ANTHROPIC_API_BASE" "false"
   done
 
   echo ""
@@ -301,30 +347,42 @@ fi
   echo "  request_timeout: 600 # full request: 10 min"
   echo "  stream_timeout: 60 # TTFT only: 60s"
   echo "  drop_params: True"
-  echo "  set_verbose: False"
+  echo "  json_logs: true # structured container logs (prod.md)"
   echo "  callbacks: [\"prometheus\"]"
   echo "  prometheus_initialize_budget_metrics: true"
   echo "  require_auth_for_metrics_endpoint: false"
   echo "  ui_theme_config:"
-  echo "    logo_url: \"https://upload.wikimedia.org/wikipedia/en/thumb/0/04/Huawei_Standard_logo.svg/3840px-Huawei_Standard_logo.svg.png\""
-  echo "    favicon_url: \"https://upload.wikimedia.org/wikipedia/en/thumb/0/04/Huawei_Standard_logo.svg/3840px-Huawei_Standard_logo.svg.png\""
+  echo "    logo_url: \"$HUAWEI_LOGO_URL\""
+  echo "    favicon_url: \"$HUAWEI_LOGO_URL\""
   echo ""
   echo "router_settings:"
   echo "  routing_strategy: $ROUTING_STRATEGY"
-  echo "  num_retries: 6 # 7 attempts: survive re-picks of a hot key and still rotate"
-  echo "  cooldown_time: 60 # benched key returns with in-flight drained and the upstream minute rolled"
-  echo "  allowed_fails: 1 # non-429 failures before cooldown (60s window)"
-  echo "  enable_pre_call_checks: true # pre-call context-window filtering"
-  echo "  allowed_fails_policy:"
-  echo "    RateLimitErrorAllowedFails: 3 # tolerate a few upstream 429s before benching; avoids empty-pool cascades"
+  echo "  num_retries: 2 # 3 attempts max — with one deployment per model_name, more retries only amplify upstream 429 storms"
+  echo "  cooldown_time: 5 # LiteLLM default; bounds any cooldown blast radius (inert for 429s: no policy → lone-deployment protection)"
+  echo "  allowed_fails: 1 # non-429 failures before cooldown (5s window)"
+  echo "  enable_pre_call_checks: true # pre-call context-window filtering (NOT a tpm/rpm control)"
   echo ""
    echo "general_settings:"
    echo "  database_connection_pool_limit: 10"
    echo "  database_connection_timeout: 60"
    echo "  allow_client_side_credentials: true"
    echo "  disable_env_credential_login: true # UI sign-in via DB-backed admin account only; master key cannot sign in to the UI"
+   echo "  trusted_proxy_ranges: [] # direct connections (localhost-bound): activates the per-source failed-login limiter; [] is the documented value — do NOT set [\"127.0.0.1/32\"] (that would trust X-Forwarded-For)"
    echo "  background_health_checks: true # periodically health-check all deployments"
    echo "  health_check_interval: 300 # seconds between background health checks"
+   echo "  # ── Data lifecycle (1d review) ──"
+   echo "  # Keep error noise out of the DB (prod.md): LLM exceptions and pre-routing"
+   echo "  # rejections go to container logs / Prometheus instead of bloat-prone rows"
+   echo "  disable_error_logs: True"
+   echo "  disable_pre_routing_error_logs: True"
+   echo "  # Slim new spend-log rows: model_map_information is the deployment map"
+   echo "  # copied into every row's metadata (~9.6 KB each — the 2.6 GB driver)"
+   echo "  spend_logs_metadata_fields:"
+   echo "    exclude: [model_map_information]"
+   echo "  # Retention (opt-in cleanup job — without these, nothing is ever deleted)"
+   echo "  maximum_spend_logs_retention_period: \"30d\""
+   echo "  maximum_spend_logs_cleanup_cron: \"0 4 * * *\" # 04:00 UTC daily (cron day names: sun=0 is NOT translated — avoided)"
+   echo "  maximum_health_check_retention_period: \"7d\" # HealthCheckTable never self-cleans otherwise"
 
 } > "$CONFIG_OUT"
 
@@ -338,56 +396,62 @@ if [ "$DRY_RUN" = true ]; then
       log_dim "  $CHANGED_LINES line(s) differ from current configs/litellm/config.yaml"
     fi
   fi
-  rm -f "$CONFIG_OUT"
+elif [ -f "$CONFIG_FILE" ] && diff -q "$CONFIG_FILE" "$CONFIG_OUT" &>/dev/null; then
+  log_dim "Config unchanged — skipping write"
+  # Fix permissions even when content unchanged (a loose umask or external
+  # edit may have left config.yaml non-644). 644 — not 600 — because the
+  # LiteLLM image (v1.111+) runs as non-root UID 65532 and must read the
+  # mounted config; the file holds no secrets (all keys use os.environ/
+  # indirection, injected via env_file).
+  if [ "$(file_perms "$CONFIG_FILE")" != "644" ]; then
+    chmod 644 "$CONFIG_FILE"
+    log_ok "Fixed permissions: $CONFIG_FILE (644)"
+  fi
+  # Record freshness without rewriting content: 01_env rewrites .env on
+  # every run, so an untouched mtime would make 05's H5 warn ".env newer
+  # than config.yaml" with a remediation (re-run 02) that no longer clears it.
+  touch "$CONFIG_FILE"
 else
+  if [ -f "$CONFIG_FILE" ]; then
+    BACKUP=$(backup_with_prune "$CONFIG_FILE")
+    if [ -n "$BACKUP" ]; then
+      log_info "Backed up existing config to $(basename "$BACKUP")"
+    fi
+  fi
+  cat "$CONFIG_OUT" > "$CONFIG_FILE"
+  chmod 644 "$CONFIG_FILE"
   log_ok "Generated: $CONFIG_FILE"
 fi
-log_info "Deployments: ${TOTAL_DEPLOYMENTS} total (${KEY_COUNT} per model × ${MODEL_COUNT} models × 2 formats)"
+log_info "Deployments: ${TOTAL_DEPLOYMENTS} total (${MODEL_COUNT} models × 2 formats × 1 key)"
 log_info "Routing strategy: $ROUTING_STRATEGY"
-if [ "$KEY_COUNT" -gt 1 ]; then
-  echo ""
-  log_info "Effective enforced capacity (per model):"
-  for model_entry in "${MODELS[@]}"; do
-    IFS=':' read -r model_name tpm rpm _ <<< "$model_entry"
-    total_rpm=$((rpm * KEY_COUNT))
-    total_tpm=$((tpm * KEY_COUNT))
-    log_dim "  $model_name: $total_rpm RPM, $total_tpm TPM ($KEY_COUNT × $rpm RPM, $KEY_COUNT × $tpm TPM)"
-  done
-fi
+echo ""
+log_info "Upstream capacity (per model, account-scoped):"
+for model_entry in "${MODELS[@]}"; do
+  IFS=':' read -r model_name tpm rpm _ <<< "$model_entry"
+  log_dim "  $model_name: $rpm RPM, $tpm TPM — one pool shared by its 2 deployments (OpenAI + Anthropic formats); both formats maxed simultaneously can exceed it (tolerated 429s)"
+done
 
 # ── Pre-flight MaaS key validation ──
-# Probe every key (0..KEY_COUNT-1) with the same request. Key 0 failure
-# aborts the install (existing behavior); extra-key failures only warn —
-# key 0 still serves traffic and per-deployment health shows in Grafana.
+# Probe the key with a /models request. Failure aborts the install.
 # Never log the key value itself — only the env var name and HTTP status.
 if [ "$DRY_RUN" != true ]; then
-  log_info "Validating MaaS API keys (0..$((KEY_COUNT - 1)))..."
+  log_info "Validating MaaS API key..."
   MAAS_BASE="${HUAWEI_MAAS_API_BASE:-https://api-ap-southeast-1.modelarts-maas.com/openai/v1}"
-  for i in $(seq 0 $((KEY_COUNT - 1))); do
-    KEY_VAR="HUAWEI_MAAS_API_KEY_$i"
-    MAAS_KEY="${!KEY_VAR:-}"
-    if [ "$i" -eq 0 ]; then
-      MAAS_KEY="${MAAS_KEY:-${HUAWEI_MAAS_API_KEY:-}}"
-    fi
-    if [ -z "$MAAS_KEY" ]; then
-      continue
-    fi
+  MAAS_KEY="${HUAWEI_MAAS_API_KEY:-}"
+  if [ -n "$MAAS_KEY" ]; then
     HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -m 10 "$MAAS_BASE/models" --config - 2>/dev/null <<CURLCFG
 header = "Authorization: Bearer $MAAS_KEY"
 CURLCFG
 ) || HTTP_CODE="000"
     if [ "$HTTP_CODE" = "200" ]; then
-      log_ok "$KEY_VAR valid"
+      log_ok "HUAWEI_MAAS_API_KEY valid"
     elif [ "$HTTP_CODE" = "401" ] || [ "$HTTP_CODE" = "403" ]; then
-      if [ "$i" -eq 0 ]; then
-        log_error "MaaS API key rejected (HTTP $HTTP_CODE). Check HUAWEI_MAAS_API_KEY in .env."
-        exit 1
-      fi
-      log_warn "$KEY_VAR rejected (HTTP $HTTP_CODE) — continuing; its deployments will show unhealthy in Grafana."
+      log_error "MaaS API key rejected (HTTP $HTTP_CODE). Check HUAWEI_MAAS_API_KEY in .env."
+      exit 1
     else
-      log_warn "$KEY_VAR endpoint unreachable (HTTP $HTTP_CODE) — may be transient. Continuing (LiteLLM will retry)."
+      log_warn "MaaS endpoint unreachable (HTTP $HTTP_CODE) — may be transient. Continuing (LiteLLM will retry)."
     fi
-  done
+  fi
 else
   log_dim "Dry-run: skipping MaaS key validation"
 fi
@@ -402,7 +466,7 @@ fi
 was_running=$(docker compose -f "$PROJECT_DIR/docker-compose.yml" ps --services --filter "status=running" 2>/dev/null | grep -c litellm || true)
 old_litellm_cid="$(docker inspect litellm_proxy --format '{{.Id}}' 2>/dev/null || echo "")"
 log_info "Starting Docker Compose (idempotent — no-op if already running)..."
-log_info "Images: LiteLLM $(grep 'image:.*litellm:' "$PROJECT_DIR/docker-compose.yml" 2>/dev/null | head -1 | sed 's/.*litellm://') · PostgreSQL $(grep 'image:.*postgres:' "$PROJECT_DIR/docker-compose.yml" 2>/dev/null | head -1 | sed 's/.*postgres://') · Prometheus $(grep 'image:.*prom/prometheus:' "$PROJECT_DIR/docker-compose.yml" 2>/dev/null | head -1 | sed 's/.*prom\/prometheus://') · Grafana $(grep 'image:.*grafana/grafana:' "$PROJECT_DIR/docker-compose.yml" 2>/dev/null | head -1 | sed 's|.*grafana/grafana:||')"
+log_info "Images: LiteLLM $(compose_image_tag litellm "$PROJECT_DIR/docker-compose.yml") · PostgreSQL $(compose_image_tag postgres "$PROJECT_DIR/docker-compose.yml") · Prometheus $(compose_image_tag prometheus "$PROJECT_DIR/docker-compose.yml") · Grafana $(compose_image_tag grafana "$PROJECT_DIR/docker-compose.yml")"
 if ! run_with_spinner "Starting containers" docker compose -f "$PROJECT_DIR/docker-compose.yml" up -d; then
   log_error "Docker Compose failed to start."
   exit 1

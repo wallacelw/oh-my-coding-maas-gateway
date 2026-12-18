@@ -8,7 +8,8 @@
 # undefined (see the guard below).
 #
 # Sourced by:
-#   01_env.sh, 03a_opencode.sh, 03b_codex.sh, 03c_claude_code.sh, 03d_pi.sh
+#   01_env.sh, 03a_opencode.sh, 03b_codex.sh, 03c_claude_code.sh, 03d_pi.sh,
+#   bootstrap.sh
 #
 # Provides:
 #   resolve_master_key <project_dir>
@@ -20,6 +21,11 @@
 #       with that alias (rotate-and-replace). Callers probe their own config
 #       first for reuse. Prints the key (sk-...) to stdout.
 #       Returns 1 on failure. Requires LITELLM_MASTER_KEY to be set.
+#
+#   update_env_var <project_dir> <VAR> <value>
+#       Replaces or appends VAR="<value>" in <project_dir>/.env, preserving
+#       every other line. No-op when .env is missing. Enforces 600. Used by
+#       03a-03d to record minted virtual keys (the credential record).
 
 # Ensure logging helpers are available
 if ! declare -F log_error >/dev/null 2>&1; then
@@ -64,6 +70,36 @@ resolve_master_key() {
 
   log_error "LITELLM_MASTER_KEY not found. Set it in .env or environment."
   return 1
+}
+
+# Update or append VAR="<value>" in <project_dir>/.env, preserving every
+# other line (comments, user vars, ordering). No-op when .env is missing.
+# Enforces 600 on every write. Used by 03a-03d to record minted virtual
+# keys — the .env credential record. The value passes through ENVIRON
+# (not awk -v) so escape sequences in it are never mangled.
+# Usage: update_env_var <project_dir> <VAR> <value>
+update_env_var() {
+  local project_dir="$1" var="$2" value="$3"
+  local env_file="$project_dir/.env"
+  # Missing .env = the record was NOT made — fail loudly (the callers warn;
+  # a false "recorded" claim would send users to a file without the key).
+  if [ ! -f "$env_file" ]; then
+    return 1
+  fi
+  local tmp
+  tmp=$(mktemp) || return 1
+  if ! V="$var" L="${var}=\"${value}\"" awk '
+      BEGIN { v = ENVIRON["V"]; l = ENVIRON["L"] }
+      index($0, v "=") == 1 { print l; found = 1; next }
+      { print }
+      END { if (!found) { print ""; print l } }
+    ' "$env_file" > "$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
+  chmod 600 "$tmp"
+  mv "$tmp" "$env_file"
+  return 0
 }
 
 # Validate a MaaS key against the /models endpoint.
@@ -166,15 +202,39 @@ CURLCFG
 
   # ── Mint the key (retry with backoff) ──
   # Mint BEFORE deleting the old key so the user always has a working key.
-  local max_attempts=3 response=""
+  # LiteLLM enforces unique key aliases: when the alias is already taken the
+  # mint returns 400 "already exists" — on that collision, delete the
+  # existing key (its alias slot is being replaced) and retry immediately.
+  local max_attempts=3 response="" attempt
   for attempt in $(seq 1 $max_attempts); do
-    response=$(curl -sf --connect-timeout 10 --max-time 30 -X POST "$litellm_url/key/generate" \
+    response=$(curl -s --connect-timeout 10 --max-time 30 -X POST "$litellm_url/key/generate" \
       --config - \
       -H "Content-Type: application/json" \
       -d "$body" 2>/dev/null <<CURLCFG
 header = "Authorization: Bearer $LITELLM_MASTER_KEY"
 CURLCFG
-) && break
+)
+    if echo "$response" | jq -e '.key' &>/dev/null; then
+      break
+    fi
+    if [ -n "$existing_key_id" ] && printf '%s' "$response" | grep -q "already exists"; then
+      log_info "Alias '$alias' already exists — replacing its key." >&2
+      local delete_body
+      delete_body=$(jq -nc --arg id "$existing_key_id" '{keys: [$id]}')
+      local collision_delete_rc=0
+      curl -s -m 10 -X POST "$litellm_url/key/delete" \
+        --config - \
+        -H "Content-Type: application/json" \
+        -d "$delete_body" &>/dev/null <<CURLCFG && collision_delete_rc=0 || collision_delete_rc=$?
+header = "Authorization: Bearer $LITELLM_MASTER_KEY"
+CURLCFG
+      if [ "$collision_delete_rc" -ne 0 ]; then
+        log_warn "Failed to delete the existing '$alias' key (rc=$collision_delete_rc) — retrying the mint." >&2
+      else
+        existing_key_id=""
+      fi
+      continue
+    fi
     if [ "$attempt" -lt $max_attempts ]; then
       local delay=$((attempt * 5))
       log_info "Attempt $attempt failed. Retrying in ${delay}s..." >&2
@@ -182,6 +242,7 @@ CURLCFG
     else
       log_error "Failed to mint virtual key after $max_attempts attempts."
       log_dim "Check that LiteLLM is healthy and LITELLM_MASTER_KEY is correct." >&2
+      log_dim "Last response: $(printf '%s' "$response" | head -c 200)" >&2
       return 1
     fi
   done
@@ -207,7 +268,7 @@ CURLCFG
   key=$(echo "$response" | jq -r '.key')
   if [ -z "$key" ] || [ "$key" = "null" ]; then
     log_error "Failed to mint virtual key."
-    log_dim "Response: $response" >&2
+    log_dim "Response: $(printf '%s' "$response" | jq -r 'if .key then "unexpected shape (key present)" else . end' | head -c 200)" >&2
     return 1
   fi
 

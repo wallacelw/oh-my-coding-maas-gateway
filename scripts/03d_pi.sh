@@ -15,7 +15,8 @@ umask 077  # written configs hold API keys — deny group/world access
 #                models.json pointing to the LiteLLM proxy with all available
 #                models.
 # Inputs:        .env (LITELLM_MASTER_KEY, HUAWEI_MAAS_API_KEY), --virtual-key, --dry-run
-# Outputs:       ~/.pi/agent/models.json
+# Outputs:       ~/.pi/agent/models.json, ~/.pi/agent/settings.json
+#                (defaultModel + defaultThinkingLevel — deployment keys)
 # Standalone:    yes — ./scripts/03d_pi.sh
 # ──────────────────────────────────────────────────────────────────────────────
 
@@ -44,6 +45,13 @@ for arg in "$@"; do
     *) log_error "Unknown flag: $arg"; exit 1 ;;
   esac
 done
+# --virtual-key is the one unvalidated credential input — reject a
+# malformed key at input time rather than recording a typo into the
+# tool config and .env.
+if [ -n "$VIRTUAL_KEY" ] && [[ "$VIRTUAL_KEY" != sk-* ]]; then
+  log_error "--virtual-key must start with sk- (got: $(mask_key "$VIRTUAL_KEY"))"
+  exit 1
+fi
 
 log_step "Step 03d — Pi coding agent"
 [ "$DRY_RUN" = true ] && log_warn "DRY RUN — no changes will be made"
@@ -194,7 +202,24 @@ log_info "Configuring LiteLLM virtual key..."
 # If --virtual-key= was provided, use it directly
 if [ -n "$VIRTUAL_KEY" ]; then
   log_ok "Using provided virtual key: $(mask_key "$VIRTUAL_KEY")"
-# Try to reuse existing key from current pi config (fast, local)
+# Candidate 1: the .env credential record (PI_VIRTUAL_KEY) — .env first,
+# the tool config as fallback, mint last (the credential record).
+elif [ -n "${PI_VIRTUAL_KEY:-}" ] && [[ "${PI_VIRTUAL_KEY}" == sk-* ]]; then
+  if [ "$DRY_RUN" = true ]; then
+    VIRTUAL_KEY="$PI_VIRTUAL_KEY"
+    log_ok "Using virtual key from .env: $(mask_key "$VIRTUAL_KEY")"
+  elif retry_curl -sf -m $CURL_TIMEOUT "http://127.0.0.1:4000/v1/chat/completions" \
+       --config - \
+       -H "Content-Type: application/json" \
+       -d '{"model":"deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
+header = "Authorization: Bearer $PI_VIRTUAL_KEY"
+CURLCFG
+    log_ok "Virtual key from .env is valid. Reusing: $(mask_key "$PI_VIRTUAL_KEY")"
+    VIRTUAL_KEY="$PI_VIRTUAL_KEY"
+  else
+    log_warn "Virtual key in .env is invalid or expired. Trying the tool config / minting new."
+  fi
+# Candidate 2: the key in the current pi config (fast, local)
 elif [ -f "$PI_CONFIG" ]; then
   EXISTING_KEY=$(jq -r '.providers.LiteLLM.apiKey // empty' "$PI_CONFIG" 2>/dev/null || true)
   if [ -n "$EXISTING_KEY" ] && [[ "$EXISTING_KEY" == sk-* ]]; then
@@ -229,6 +254,16 @@ if [ -z "$VIRTUAL_KEY" ]; then
   fi
 fi
 
+# Record the key in .env — the single credential record. No-op when the
+# record already holds this key; never in dry-run (placeholder key).
+if [ "$DRY_RUN" != true ] && [ "${PI_VIRTUAL_KEY:-}" != "$VIRTUAL_KEY" ]; then
+  if update_env_var "$PROJECT_DIR" PI_VIRTUAL_KEY "$VIRTUAL_KEY"; then
+    log_ok "Virtual key recorded in .env (PI_VIRTUAL_KEY)"
+  else
+    log_warn "Could not record the virtual key in .env"
+  fi
+fi
+
 # ── 4. Generate models.json ──
 log_info "Generating models.json..."
 
@@ -243,16 +278,42 @@ mkdir -p "$PI_DIR"
 
 # Build models array from MODELS
 # Format: model_name:tpm:rpm:max_tokens:max_input:max_output:input_cost:output_cost:cache_read_cost:cache_creation_cost
+# Per-model capability declarations (the 3d review): `input` — the modality
+# list from VISION_MODELS (pi's default is text-only, so an undeclared vision
+# model silently placeholder-pastes images; glm is declared text-only
+# explicitly); `reasoning` — from REASONING_MODELS (enables pi's /thinking
+# control and the --model id:level suffix). No compat knobs: the pi docs
+# warn against enabling them speculatively.
 MODELS_JSON="[]"
 for model_entry in "${MODELS[@]}"; do
   IFS=':' read -r model_name tpm rpm max_tokens max_input max_output input_cost output_cost cache_read_cost cache_creation_cost <<< "$model_entry"
 
-  # Use max_tokens as contextWindow (total context), max_output as maxTokens (output limit)
+  is_vision=false
+  for v in "${VISION_MODELS[@]}"; do [ "$v" = "$model_name" ] && is_vision=true && break; done
+  is_reasoning=false
+  for r in "${REASONING_MODELS[@]}"; do [ "$r" = "$model_name" ] && is_reasoning=true && break; done
+  if [ "$is_vision" = true ]; then INPUT_JSON='["text", "image"]'; else INPUT_JSON='["text"]'; fi
+
+  # Cost block (pi schema: USD per MILLION tokens — the catalog carries
+  # per-token costs, so multiply by 1e6). cacheWrite 0: MaaS bills cache
+  # writes as ordinary input (1a-verified), no separate write rate.
+  # Time-based off-peak pricing is not expressible in pi's schema
+  # (its `tiers` are request-size-based) — peak rates are used.
+  COST_JSON=$(jq -nc --argjson in "$input_cost" \
+                    --argjson out "$output_cost" \
+                    --argjson cr "$cache_read_cost" \
+    '{input: ($in * 1000000), output: ($out * 1000000), cacheRead: ($cr * 1000000), cacheWrite: 0}')
+
+  # Use max_input as contextWindow (total context). The catalog's max_tokens
+  # field is the max OUTPUT per LiteLLM cost-map semantics — NOT the context.
   MODELS_JSON=$(echo "$MODELS_JSON" | jq --arg id "$model_name" \
                                     --arg name "$model_name" \
-                                    --argjson cw "$max_tokens" \
+                                    --argjson cw "$max_input" \
                                     --argjson mt "$max_output" \
-    '. + [{"id": $id, "name": $name, "contextWindow": $cw, "maxTokens": $mt}]')
+                                    --argjson input "$INPUT_JSON" \
+                                    --argjson reasoning "$is_reasoning" \
+                                    --argjson cost "$COST_JSON" \
+    '. + [{"id": $id, "name": $name, "contextWindow": $cw, "maxTokens": $mt, "input": $input, "reasoning": $reasoning, "cost": $cost}]')
 done
 
 # Build the full config
@@ -289,6 +350,11 @@ fi
 if [ -f "$PI_CONFIG" ]; then
   if [ "$NEW_CONFIG" = "$(cat "$PI_CONFIG")" ]; then
     log_info "Config unchanged — skipping write"
+    # Fix permissions even when content unchanged (external tools may relax it)
+    if [ "$(file_perms "$PI_CONFIG")" != "600" ]; then
+      chmod 600 "$PI_CONFIG"
+      log_ok "Fixed permissions: $PI_CONFIG (600)"
+    fi
   else
     backup_with_prune "$PI_CONFIG" >/dev/null
     echo "$NEW_CONFIG" > "$PI_CONFIG"
@@ -299,6 +365,39 @@ else
   echo "$NEW_CONFIG" > "$PI_CONFIG"
   chmod 600 "$PI_CONFIG"
   log_ok "Written: $PI_CONFIG"
+fi
+
+# ── 6. Write settings.json (deployment-correctness keys) ──
+# Pi's default thinking level is "medium" — which MaaS rejects for glm
+# ("reasoning_effort must be [low, high, max]") → 400 on every request.
+# The deployment default is "high" (enhanced — a deliberate, documented
+# deviation from MaaS's max default; see REFERENCE). defaultModel must
+# be a real models.json id. Both keys are deployment-managed; all other
+# user settings (theme, etc.) are preserved.
+PI_SETTINGS="$PI_DIR/settings.json"
+log_info "Writing pi settings (defaultModel + defaultThinkingLevel)..."
+if [ -f "$PI_SETTINGS" ] && jq -e . "$PI_SETTINGS" >/dev/null 2>&1; then
+  MERGED_SETTINGS=$(jq '.defaultModel = "glm-5.3" | .defaultThinkingLevel = "high"' "$PI_SETTINGS" 2>/dev/null) || MERGED_SETTINGS=""
+  if [ -n "$MERGED_SETTINGS" ] && echo "$MERGED_SETTINGS" | jq -e . >/dev/null 2>&1; then
+    if [ "$MERGED_SETTINGS" = "$(cat "$PI_SETTINGS")" ]; then
+      log_info "settings.json unchanged — skipping write"
+      if [ "$(file_perms "$PI_SETTINGS")" != "600" ]; then
+        chmod 600 "$PI_SETTINGS"
+        log_ok "Fixed permissions: $PI_SETTINGS (600)"
+      fi
+    else
+      backup_with_prune "$PI_SETTINGS" >/dev/null
+      echo "$MERGED_SETTINGS" > "$PI_SETTINGS"
+      chmod 600 "$PI_SETTINGS"
+      log_ok "Updated: $PI_SETTINGS (backup saved)"
+    fi
+  else
+    log_warn "Existing settings.json is invalid JSON — leaving untouched (fix manually)"
+  fi
+else
+  printf '{\n  "defaultProvider": "LiteLLM",\n  "defaultModel": "glm-5.3",\n  "defaultThinkingLevel": "high"\n}\n' > "$PI_SETTINGS"
+  chmod 600 "$PI_SETTINGS"
+  log_ok "Written: $PI_SETTINGS"
 fi
 
 echo ""

@@ -42,6 +42,13 @@ for arg in "$@"; do
     *) log_error "Unknown flag: $arg"; exit 1 ;;
   esac
 done
+# --virtual-key is the one unvalidated credential input — reject a
+# malformed key at input time rather than recording a typo into the
+# tool config and .env.
+if [ -n "$VIRTUAL_KEY" ] && [[ "$VIRTUAL_KEY" != sk-* ]]; then
+  log_error "--virtual-key must start with sk- (got: $(mask_key "$VIRTUAL_KEY"))"
+  exit 1
+fi
 
 log_step "Step 03c — Claude Code CLI"
 [ "$DRY_RUN" = true ] && log_warn "DRY RUN — no changes will be made"
@@ -81,8 +88,28 @@ fi
 # ── 3. Acquire virtual key (idempotent) ──
 log_info "Configuring LiteLLM virtual key..."
 
+# Candidate 1: the .env credential record (CLAUDE_CODE_VIRTUAL_KEY) — .env
+# first, the tool config as fallback, mint last (the credential record).
+if [ -z "$VIRTUAL_KEY" ] && [ -n "${CLAUDE_CODE_VIRTUAL_KEY:-}" ] && [[ "${CLAUDE_CODE_VIRTUAL_KEY}" == sk-* ]]; then
+  if [ "$DRY_RUN" = true ]; then
+    VIRTUAL_KEY="$CLAUDE_CODE_VIRTUAL_KEY"
+    log_ok "Using virtual key from .env: $(mask_key "$VIRTUAL_KEY")"
+  elif retry_curl -sf -m $CURL_TIMEOUT "$LITELLM_URL/v1/messages" \
+       --config - \
+       -H "Content-Type: application/json" \
+       -H "anthropic-version: 2023-06-01" \
+       -d '{"model":"claude-deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
+header = "Authorization: Bearer $CLAUDE_CODE_VIRTUAL_KEY"
+CURLCFG
+    log_ok "Virtual key from .env is valid. Reusing: $(mask_key "$CLAUDE_CODE_VIRTUAL_KEY")"
+    VIRTUAL_KEY="$CLAUDE_CODE_VIRTUAL_KEY"
+  else
+    log_warn "Virtual key in .env is invalid or expired. Trying the tool config / minting new."
+  fi
+fi
+
 if [ -z "$VIRTUAL_KEY" ] && [ -f "$CLAUDE_SETTINGS" ]; then
-  EXISTING_KEY=$(jq -r '.env.ANTHROPIC_API_KEY // empty' "$CLAUDE_SETTINGS" 2>/dev/null || true)
+  EXISTING_KEY=$(jq -r '.env.ANTHROPIC_AUTH_TOKEN // .env.ANTHROPIC_API_KEY // empty' "$CLAUDE_SETTINGS" 2>/dev/null || true)
   if [ -n "$EXISTING_KEY" ] && [[ "$EXISTING_KEY" == sk-* ]]; then
     if [ "$DRY_RUN" = true ]; then
       VIRTUAL_KEY="$EXISTING_KEY"
@@ -91,7 +118,7 @@ if [ -z "$VIRTUAL_KEY" ] && [ -f "$CLAUDE_SETTINGS" ]; then
          -H "Content-Type: application/json" \
          -H "anthropic-version: 2023-06-01" \
          -d '{"model":"claude-deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
-header = "x-api-key: $EXISTING_KEY"
+header = "Authorization: Bearer $EXISTING_KEY"
 CURLCFG
       log_ok "Existing virtual key is valid. Reusing: $(mask_key "$EXISTING_KEY")"
       VIRTUAL_KEY="$EXISTING_KEY"
@@ -113,6 +140,16 @@ if [ -z "$VIRTUAL_KEY" ]; then
       exit 1
     fi
     log_ok "Virtual key: $(mask_key "$VIRTUAL_KEY")"
+  fi
+fi
+
+# Record the key in .env — the single credential record. No-op when the
+# record already holds this key; never in dry-run (placeholder key).
+if [ "$DRY_RUN" != true ] && [ "${CLAUDE_CODE_VIRTUAL_KEY:-}" != "$VIRTUAL_KEY" ]; then
+  if update_env_var "$PROJECT_DIR" CLAUDE_CODE_VIRTUAL_KEY "$VIRTUAL_KEY"; then
+    log_ok "Virtual key recorded in .env (CLAUDE_CODE_VIRTUAL_KEY)"
+  else
+    log_warn "Could not record the virtual key in .env"
   fi
 fi
 
@@ -138,14 +175,15 @@ NEW_SETTINGS_BLOCK=$(jq -n \
   --arg api_key "$VIRTUAL_KEY" \
   --arg model "claude-glm-5.3" \
   --arg fast_model "claude-deepseek-v4.1-flash-1017" \
-  --arg sonnet_anchor "claude-sonnet-4-5[1m]" \
+  --arg sonnet_anchor "claude-sonnet-5-5[1m]" \
   --arg haiku_anchor "claude-haiku-4-5[1m]" \
   '{
+    availableModels: [$model, $fast_model],
     env: {
       ANTHROPIC_BASE_URL: $base_url,
-      ANTHROPIC_API_KEY: $api_key,
+      ANTHROPIC_AUTH_TOKEN: $api_key,
+      DISABLE_AUTOUPDATER: "1",
       ANTHROPIC_MODEL: $model,
-      ANTHROPIC_SMALL_FAST_MODEL: $fast_model,
       ANTHROPIC_DEFAULT_OPUS_MODEL: $model,
       ANTHROPIC_DEFAULT_SONNET_MODEL: $model,
       ANTHROPIC_DEFAULT_HAIKU_MODEL: $fast_model,
@@ -153,7 +191,7 @@ NEW_SETTINGS_BLOCK=$(jq -n \
       CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL: "1"
     },
     modelOverrides: {($sonnet_anchor): $model, ($haiku_anchor): $fast_model},
-    modelPicker: {options: [
+    modelPicker: {replaceBuiltInOptions: true, options: [
       {model: $model, label: "GLM 5.3 (LiteLLM)", description: "Flagship reasoning model via the LiteLLM gateway", behavesAs: $sonnet_anchor},
       {model: $fast_model, label: "DeepSeek Flash (LiteLLM)", description: "Fast model via the LiteLLM gateway", behavesAs: $haiku_anchor}
     ]}
@@ -171,7 +209,9 @@ if [ -f "$CLAUDE_SETTINGS" ]; then
     MERGED_SETTINGS=$(jq -n \
       --slurpfile old "$CLAUDE_SETTINGS" \
       --argjson new "$NEW_SETTINGS_BLOCK" '
-      ($old[0] // {}) * ($new // {})
+      (($old[0] // {}) * ($new // {}))
+      | del(.env.ANTHROPIC_API_KEY, .env.ANTHROPIC_SMALL_FAST_MODEL)
+      | del(.modelOverrides["claude-sonnet-4-5[1m]"])  # retired anchor — its presence in the table triggers the retirement warning
       | .modelPicker.options = (
           ($new.modelPicker.options // []) + (
             ($old[0].modelPicker.options // [])
@@ -180,7 +220,7 @@ if [ -f "$CLAUDE_SETTINGS" ]; then
         )')
     if [ "$MERGED_SETTINGS" = "$EXISTING_SETTINGS" ]; then
       # Content identical — still enforce 600 (external tools may relax it).
-      if [ "$(stat -c '%a' "$CLAUDE_SETTINGS" 2>/dev/null)" != "600" ]; then
+      if [ "$(file_perms "$CLAUDE_SETTINGS")" != "600" ]; then
         chmod 600 "$CLAUDE_SETTINGS" 2>/dev/null || true
       fi
       log_info "settings.json unchanged — skipping write"

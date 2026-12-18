@@ -1,5 +1,6 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "lsp": true,
   "model": "LiteLLM/glm-5.3",
   "small_model": "LiteLLM/deepseek-v4.1-flash-1017",
   "provider": {
@@ -13,12 +14,36 @@
       "models": {
         "glm-5.3": {
           "name": "glm-5.3",
-          "limit": { "context": 1000000, "input": 1000000, "output": 128000 }
+          "limit": {
+            "context": 1000000,
+            "input": 1000000,
+            "output": 128000
+          },
+          "modalities": {
+            "input": [
+              "text"
+            ],
+            "output": [
+              "text"
+            ]
+          }
         },
         "deepseek-v4.1-flash-1017": {
           "name": "deepseek-v4.1-flash-1017",
-          "modalities": { "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 1000000, "input": 1000000, "output": 384000 }
+          "modalities": {
+            "input": [
+              "text",
+              "image"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "limit": {
+            "context": 1000000,
+            "input": 1000000,
+            "output": 384000
+          }
         }
       }
     },
@@ -32,25 +57,60 @@
       "models": {
         "glm-5.3": {
           "name": "glm-5.3",
-          "limit": { "context": 1000000, "input": 1000000, "output": 128000 }
+          "limit": {
+            "context": 1000000,
+            "input": 1000000,
+            "output": 128000
+          },
+          "modalities": {
+            "input": [
+              "text"
+            ],
+            "output": [
+              "text"
+            ]
+          }
         },
         "deepseek-v4.1-flash-1017": {
           "name": "deepseek-v4.1-flash-1017",
-          "modalities": { "input": ["text", "image"], "output": ["text"] },
-          "limit": { "context": 1000000, "input": 1000000, "output": 384000 }
+          "modalities": {
+            "input": [
+              "text",
+              "image"
+            ],
+            "output": [
+              "text"
+            ]
+          },
+          "limit": {
+            "context": 1000000,
+            "input": 1000000,
+            "output": 384000
+          }
         }
       }
     }
   },
-  "plugin": [
-    "oh-my-opencode-slim@3.0.7"
+  "websearch": {
+    "provider": "tinyfish"
+  },
+  "agents": {
+    "explore": {
+      "disabled": true
+    },
+    "general": {
+      "disabled": true
+    }
+  },
+  "permissions": [
+    {
+      "action": "websearch",
+      "resource": "*",
+      "effect": "allow"
+    }
   ],
-  "agent": {
-    "explore": { "disable": true },
-    "general": { "disable": true }
+  "experimental": {
+    "subagent_depth": 2
   },
-  "permission": {
-    "websearch": "allow"
-  },
-  "lsp": true
+  "update": "disable"
 }

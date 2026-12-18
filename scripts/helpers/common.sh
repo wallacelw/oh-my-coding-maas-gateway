@@ -9,6 +9,7 @@
 #   retry_curl curl_args...  — retry curl with backoff (3 attempts)
 #   strip_jsonc <file>         — strip // and /* */ comments outside strings
 #   mask_key <key>             — print first8...last4 of a key
+#   file_perms <file>          — print numeric perms (Linux stat -c / BSD stat -f)
 #   backup_with_prune <file> [keep] — backup to <file>.bak.<timestamp>, prune to newest N (default 3)
 #   version_compare <a> <b>    — 0 if equal, 1 if a<b, 2 if a>b (numeric per-component)
 #   version_ge <a> <b>         — returns 0 when a >= b (strips leading 'v')
@@ -20,6 +21,8 @@
 #   log_warn "msg"             — yellow ⚠ (stderr)
 #   log_error "msg"            — red ✗ (stderr)
 #   log_dim "msg"              — dim secondary text
+#   log_desc "msg"             — cyan ℹ description text
+#   log_done "msg"             — green ✓ with dim text (completion line)
 #
 #   ── Prompts (interactive, auto-default on non-TTY) ──
 #   prompt_yesno "question" [y|n]  — returns 0 (yes) or 1 (no)
@@ -173,6 +176,11 @@ version_ge() {
   [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]
 }
 
+# Get file permissions (Linux stat -c or BSD stat -f). Prints the numeric
+# mode (e.g. 600); empty when the file is missing or stat fails.
+# Usage: file_perms <file>
+file_perms() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null; }
+
 # Backup <file> to <file>.bak.<timestamp>, keeping only the newest N (default 3).
 # Prints the backup path. No-op (returns 0) if the file doesn't exist.
 # Usage: backup_with_prune <file> [keep=3]
@@ -322,7 +330,7 @@ prompt_password() {
 # Run a command, capture output, filter known noise (star prompts,
 # npm warnings, blank lines), and display remaining lines with a
 # dim [tag] prefix. Returns the command's exit code.
-# Usage: run_filtered "slim" bunx oh-my-opencode-slim@<version> install --no-tui --companion=no --background-subagents=yes
+# Usage: run_filtered "slim" bunx oh-my-opencode-slim@<version> install --no-tui
 run_filtered() {
   local tag="$1"; shift
   local rc output line
@@ -348,7 +356,10 @@ run_with_spinner() {
   local spin='|/-\'
   local i=0 pid rc
   local tmpfile
-  tmpfile=$(mktemp 2>/dev/null || echo "/tmp/.spinner.$$")
+  # No predictable-path fallback: on a multiuser box a pre-created
+  # /tmp/.spinner.$$ (sticky-bit /tmp) breaks the redirect anyway —
+  # fail loudly instead of writing to a guessable path.
+  tmpfile=$(mktemp) || return 1
   printf "  ${C_DIM}%s... ${C_RESET}" "$msg" >&2
   "$@" &>"$tmpfile" &
   pid=$!

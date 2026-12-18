@@ -10,21 +10,22 @@ set -euo pipefail
 #   ./scripts/update.sh --all        # update all components with updates available
 #   ./scripts/update.sh --check      # just check versions, don't update
 #   ./scripts/update.sh --dry-run    # show what would be updated (no changes)
+#   ./scripts/update.sh --no-commit  # apply updates, leave pin changes uncommitted
 #
 # Detects installed components, checks current vs latest versions, and
 # offers selective updates. Does NOT touch passwords, API keys, or
 # virtual keys. Updates binaries, npm packages, and Docker images; the
 # slim and docker methods also bump pinned versions in tracked files
-# (03a_opencode.sh, config templates, docker-compose.yml, and — for slim —
-# the INSTALLATION.md/REFERENCE.md version references), commit those
-# changes, and regenerate the affected tool configs.
+# (helpers/versions.sh, config templates, docker-compose.yml, and — for
+# slim — the INSTALLATION.md/REFERENCE.md version references), commit those
+# changes (unless --no-commit), and regenerate the affected tool configs.
 #
 # Standalone: yes — ./scripts/update.sh
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 source "$SCRIPT_DIR/helpers/common.sh"
-source "$SCRIPT_DIR/helpers/versions.sh"  # REA_AGENTS_VERSION / DRAWIO_MCP_VERSION pins
+source "$SCRIPT_DIR/helpers/versions.sh"  # the versions manifest (SLIM_VERSION, OPENCODE_MIN_VERSION, bundle pins)
 
 
 # Project version (display only)
@@ -35,19 +36,27 @@ PROJECT_VERSION=${PROJECT_VERSION:-unknown}
 CHECK_ONLY=false
 UPDATE_ALL=false
 DRY_RUN=false
+NO_COMMIT=false
+SELFTEST=false
+OPENCODE_UPDATE_SELECTED=false
 
 for arg in "$@"; do
   case "$arg" in
     --check)      CHECK_ONLY=true ;;
     --all)        UPDATE_ALL=true ;;
     --dry-run)    DRY_RUN=true ;;
+    --no-commit)  NO_COMMIT=true ;;
+    --selftest)   SELFTEST=true ;;
     --help|-h)
-      echo "Usage: ./scripts/update.sh [--check|--all|--dry-run]"
+      echo "Usage: ./scripts/update.sh [--check|--all|--dry-run|--no-commit|--selftest]"
       echo ""
-      echo "  (no flags)  Interactive: show versions, ask which to update"
-      echo "  --check     Show version table only, don't update"
-      echo "  --all       Update all components with updates available"
-      echo "  --dry-run   Show what would be updated, make no changes"
+      echo "  (no flags)    Interactive: show versions, ask which to update"
+      echo "  --check       Show version table only, don't update"
+      echo "  --all         Update all components with updates available"
+      echo "  --dry-run     Show what would be updated, make no changes"
+      echo "  --no-commit   Apply updates but leave the pin-file changes uncommitted"
+      echo "                (review with git status, commit manually)"
+      echo "  --selftest    Run the decision-logic fixtures (no network, no updates)"
       exit 0
       ;;
     *) log_error "Unknown flag: $arg"; exit 1 ;;
@@ -98,22 +107,63 @@ version_differs() {
   [ -n "$cur" ] && [ -n "$new" ] && [ "$cur" != "$new" ]
 }
 
+# Commit the given tracked files, or remind about --no-commit when the
+# flag is set (the pin mutations still happen — only the commit is
+# suppressed). Usage: _maybe_commit <message> <file>...
+_maybe_commit() {
+  local _msg="$1"; shift
+  if [ "$NO_COMMIT" = true ]; then
+    log_warn "--no-commit: pin changes left uncommitted — review with git status and commit manually"
+    return 0
+  fi
+  git -C "$PROJECT_DIR" commit --only "$@" -m "$_msg" --quiet 2>/dev/null \
+    || log_warn "Commit failed: $_msg"
+}
+
+# The slim floor guard: true (0) when a slim update may proceed — the
+# installed opencode meets the floor, OR the opencode update is selected
+# in this run (opencode is ordered first, so the binary lifts first).
+# Usage: _slim_floor_ok <installed_oc_ver> <min_oc_ver> <opencode_selected>
+_slim_floor_ok() {
+  local _ver="$1" _min="$2" _selected="$3"
+  if [ "$_selected" != true ] && ! version_ge "${_ver:-0}" "$_min"; then
+    return 1
+  fi
+  return 0
+}
+
+# Reorder the SELECTED indices so opencode comes first (slim's installer
+# requires the upgraded binary; the selection order must not matter).
+# Operates on the SELECTED/COMPONENTS globals (pure extraction of the
+# main-flow block — testable via --selftest).
+_reorder_opencode_first() {
+  local _reordered=() idx
+  for idx in "${SELECTED[@]}"; do
+    if [ "${COMPONENTS[$idx]}" = "opencode" ]; then _reordered+=("$idx"); fi
+  done
+  for idx in "${SELECTED[@]}"; do
+    if [ "${COMPONENTS[$idx]}" != "opencode" ]; then _reordered+=("$idx"); fi
+  done
+  SELECTED=("${_reordered[@]}")
+}
+
 # ── Check each component ──
 check_components() {
   local name cur new method
 
   # ── Coding Tools ──
 
-  # 1. opencode
+  # 1. opencode (v2 channel — npm registry @opencode/cli is the version source;
+  # the GitHub sst/opencode release feed tracks the v1 line and must not be used)
   name="opencode"
-  cur=$(opencode --version 2>/dev/null || echo "")
-  new=$(strip_v "$(github_latest sst/opencode)")
-  method="curl:https://opencode.ai/install"
+  cur=$(opencode --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || echo "")
+  new=$(strip_v "$(npm_latest @opencode/cli)")
+  method="curl:https://opencode.ai/v2/install"
   _store_component "$name" "$cur" "$new" "$method" "tool"
 
   # 2. oh-my-opencode-slim
   name="oh-my-opencode-slim"
-  cur=$(grep 'SLIM_VERSION=' "$SCRIPT_DIR/03a_opencode.sh" 2>/dev/null | head -1 | sed 's/.*="\([^"]*\)".*/\1/')
+  cur=$(slim_version "$PROJECT_DIR")
   new=$(npm_latest oh-my-opencode-slim)
   method="slim"
   _store_component "$name" "$cur" "$new" "$method" "tool"
@@ -163,7 +213,7 @@ check_components() {
     # via strip_jsonc — the slim installer can rewrite it with comments; the
     # codex TOML registration is not probed here) and the common system
     # prefixes, reading the version from the installed package.json.
-    _entry=$(strip_jsonc "$HOME/.config/opencode/opencode.json" 2>/dev/null | jq -r '.mcp.drawio.command[1] // empty' 2>/dev/null || true)
+    _entry=$(strip_jsonc "$HOME/.config/opencode/opencode.json" 2>/dev/null | jq -r '.mcp.servers.drawio.command[1] // empty' 2>/dev/null || true)
     if [ -z "$_entry" ]; then
       _entry=$(jq -r '.mcpServers.drawio.args[0] // empty' "$HOME/.claude.json" 2>/dev/null || true)
     fi
@@ -194,28 +244,28 @@ check_components() {
 
   # 6. LiteLLM (Docker)
   name="litellm"
-  cur=$(grep 'image:.*litellm:' "$PROJECT_DIR/docker-compose.yml" 2>/dev/null | sed 's/.*:v//' | tr -d ' ')
+  cur=$(strip_v "$(compose_image_tag litellm "$PROJECT_DIR/docker-compose.yml")")
   new=$(strip_v "$(github_latest BerriAI/litellm)")
   method="docker:litellm:ghcr.io/berriai/litellm:v"
   _store_component "$name" "$cur" "$new" "$method" "infra"
 
   # 7. Prometheus (Docker)
   name="prometheus"
-  cur=$(grep 'image:.*prom/prometheus:' "$PROJECT_DIR/docker-compose.yml" 2>/dev/null | sed 's/.*:v//' | tr -d ' ')
+  cur=$(strip_v "$(compose_image_tag prometheus "$PROJECT_DIR/docker-compose.yml")")
   new=$(strip_v "$(github_latest prometheus/prometheus)")
   method="docker:prometheus:prom/prometheus:v"
   _store_component "$name" "$cur" "$new" "$method" "infra"
 
   # 8. Grafana (Docker)
   name="grafana"
-  cur=$(grep 'image:.*grafana/grafana:' "$PROJECT_DIR/docker-compose.yml" 2>/dev/null | sed 's|.*grafana/grafana:||' | tr -d ' ')
+  cur=$(strip_v "$(compose_image_tag grafana "$PROJECT_DIR/docker-compose.yml")")
   new=$(strip_v "$(github_latest grafana/grafana)")
   method="docker:grafana:grafana/grafana:"
   _store_component "$name" "$cur" "$new" "$method" "infra"
 
   # 9. PostgreSQL (display-only — pinned, never auto-updated)
   name="postgres"
-  cur=$(grep 'image:.*postgres:' "$PROJECT_DIR/docker-compose.yml" 2>/dev/null | sed 's/.*postgres://' | tr -d ' ')
+  cur=$(strip_v "$(compose_image_tag postgres "$PROJECT_DIR/docker-compose.yml")")
   new=""
   method="pinned"
   _store_component "$name" "$cur" "$new" "$method" "infra"
@@ -257,7 +307,7 @@ _print_row() {
   local status
   if [ "${UPDATE_METHODS[$i]}" = "pinned" ]; then
     new="—"
-    status="${C_DIM}pinned — major upgrades are manual (data dir format changes; use 06_backup.sh restore procedure)${C_RESET}"
+    status="${C_DIM}pinned — major upgrades are manual (data dir format changes; dump first: docker compose exec -T db pg_dump --clean --if-exists -U llmproxy litellm > dump.sql)${C_RESET}"
   elif [ "${UPDATE_METHODS[$i]}" = "bundle-pin" ]; then
     # Drift row: installed version vs the repo pin (helpers/versions.sh).
     if [ -z "${CUR_VERSIONS[$i]}" ]; then
@@ -467,7 +517,17 @@ update_component() {
           return 1
         fi
         hash -r 2>/dev/null || true
+        # The installer drops binaries into ~/.opencode/bin; make sure the
+        # re-apply below (and this shell) resolve the new binary (mirrors 03a).
+        [ "$name" = "opencode" ] && [ -d "$HOME/.opencode/bin" ] && export PATH="$HOME/.opencode/bin:$PATH"
         log_ok "$name updated"
+        # Binary upgrades change the on-disk layout/version; re-run 03a so the
+        # config migration (v2 mcp.servers shape, permissions, template regen)
+        # lands in the same pass. Mirrors the slim method's re-apply below.
+        if [ "$name" = "opencode" ]; then
+          log_info "Re-applying opencode configs via 03a_opencode.sh..."
+          "$SCRIPT_DIR/03a_opencode.sh" || log_warn "Config re-apply failed — run ./scripts/03a_opencode.sh manually"
+        fi
       else
         rm -f "$tmpfile"
         log_error "Failed to download $name update"
@@ -483,29 +543,37 @@ update_component() {
         log_error "Cannot update oh-my-opencode-slim: latest version unknown"
         return 1
       fi
+      # Floor guard: slim ${new_ver} requires OpenCode >= ${OPENCODE_MIN_VERSION}.
+      # Refuse when the installed opencode is below the floor UNLESS the opencode
+      # update is also selected in this run — in that case opencode is ordered
+      # BEFORE slim (see _reorder_opencode_first) so the binary upgrade lifts
+      # the version first.
+      local _oc_min="${OPENCODE_MIN_VERSION:-2.3.0}"
+      local _oc_ver
+      _oc_ver=$(opencode --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
+      if ! _slim_floor_ok "${_oc_ver:-0}" "$_oc_min" "$OPENCODE_UPDATE_SELECTED"; then
+        log_error "Cannot update oh-my-opencode-slim: update opencode first — slim ${new_ver} requires OpenCode >= ${_oc_min} (installed: ${_oc_ver:-none})"
+        return 1
+      fi
       # Update slim plugin
-      run_filtered "slim" bunx "oh-my-opencode-slim@latest" install --no-tui --companion=no --background-subagents=yes \
+      run_filtered "slim" bunx "oh-my-opencode-slim@latest" install --no-tui \
         || { log_error "oh-my-opencode-slim update failed"; return 1; }
-      # Update SLIM_VERSION in 03a_opencode.sh (repo file mutation)
-      log_warn "Updating SLIM_VERSION in tracked file scripts/03a_opencode.sh"
-      backup_with_prune "$SCRIPT_DIR/03a_opencode.sh" >/dev/null
-      sed -i "s/SLIM_VERSION=\"[^\"]*\"/SLIM_VERSION=\"$new_ver\"/" "$SCRIPT_DIR/03a_opencode.sh"
+      # Update SLIM_VERSION in the versions manifest (repo file mutation)
+      log_warn "Updating SLIM_VERSION in tracked file scripts/helpers/versions.sh"
+      backup_with_prune "$SCRIPT_DIR/helpers/versions.sh" >/dev/null
+      sed -i "s/SLIM_VERSION=\"[^\"]*\"/SLIM_VERSION=\"$new_ver\"/" "$SCRIPT_DIR/helpers/versions.sh"
       # Also update $schema pin in slim template to prevent repo drift
       sed -i "s|oh-my-opencode-slim@[0-9.]*|oh-my-opencode-slim@${new_ver}|" \
         "$PROJECT_DIR/configs/opencode/oh-my-opencode-slim.json.template"
-      # And the plugin spec pin in opencode.json.template so opencode
-      # resolves the exact version at runtime, not its package cache
-      sed -i "s|oh-my-opencode-slim@[0-9.]*|oh-my-opencode-slim@${new_ver}|" \
-        "$PROJECT_DIR/configs/opencode/opencode.json.template"
+      # (No opencode.json.template pin anymore — slim's installer owns the
+      # live plugins entry; the template carries no plugin spec.)
       # Keep doc version references in sync (INSTALLATION.md 03a section,
       # REFERENCE.md plugin section) so pins and docs don't drift
       sed -i 's|oh-my-opencode-slim plugin (v\?[0-9]\+\.[0-9]\+\.[0-9]\+|oh-my-opencode-slim plugin (v'"${new_ver}"'|' \
         "$PROJECT_DIR/INSTALLATION.md"
       sed -i 's|`oh-my-opencode-slim` (v\?[0-9]\+\.[0-9]\+\.[0-9]\+|`oh-my-opencode-slim` (v'"${new_ver}"'|' \
         "$PROJECT_DIR/REFERENCE.md"
-      git -C "$PROJECT_DIR" commit --only scripts/03a_opencode.sh configs/opencode/oh-my-opencode-slim.json.template configs/opencode/opencode.json.template INSTALLATION.md REFERENCE.md \
-        -m "Bump SLIM_VERSION to $new_ver" --quiet 2>/dev/null \
-        || log_warn "Commit failed for slim version bump"
+      _maybe_commit "Bump SLIM_VERSION to $new_ver" scripts/helpers/versions.sh configs/opencode/oh-my-opencode-slim.json.template INSTALLATION.md REFERENCE.md
       # Re-apply opencode configs from repo templates. The slim installer
       # preserves the existing config (stale $schema version) and rewrites
       # opencode.json with looser permissions; 03a_opencode.sh regenerates
@@ -527,8 +595,7 @@ update_component() {
       log_warn "Updating image tag in tracked file docker-compose.yml"
       backup_with_prune "$PROJECT_DIR/docker-compose.yml" >/dev/null
       sed -i "s|image: ${image_prefix}:${tag_prefix}.*|image: ${image_prefix}:${tag_prefix}${new_ver}|" "$PROJECT_DIR/docker-compose.yml"
-      git -C "$PROJECT_DIR" commit --only docker-compose.yml -m "Bump ${image_prefix} to ${tag_prefix}${new_ver}" --quiet 2>/dev/null \
-        || log_warn "Commit failed for docker-compose.yml"
+      _maybe_commit "Bump ${image_prefix} to ${tag_prefix}${new_ver}" docker-compose.yml
 
       # Pull and restart
       run_filtered "docker" docker compose -f "$PROJECT_DIR/docker-compose.yml" pull "$service" || { log_error "$name pull failed"; return 1; }
@@ -538,8 +605,117 @@ update_component() {
   esac
 }
 
+# ── Selftest: fixture tests for the update decision logic (no network) ──
+# The real update methods (npm/curl/docker/slim) are exercised only by
+# reviewed version bumps; this harness keeps the *decision* logic proven:
+# version_differs, the bundle-pin never-updatable rule, the
+# opencode-before-slim reorder, the slim floor guard, and the
+# --no-commit gating (against a scratch git repo).
+run_selftest() {
+  local _fail=0
+  _st_assert() {  # desc expected_rc cmd...
+    local _desc="$1" _exp="$2"; shift 2
+    local _rc
+    "$@" >/dev/null 2>&1 && _rc=0 || _rc=$?
+    if [ "$_rc" = "$_exp" ]; then
+      log_ok "selftest: $_desc"
+    else
+      log_error "selftest: $_desc (rc=$_rc, expected $_exp)"
+      _fail=$((_fail + 1))
+    fi
+  }
+
+  # version_differs: 0 = differs (update available), 1 = same/empty
+  _st_assert "version_differs: same → 1" 1 version_differs "1.0.0" "1.0.0"
+  _st_assert "version_differs: different → 0" 0 version_differs "1.0.0" "1.0.1"
+  _st_assert "version_differs: empty current → 1" 1 version_differs "" "1.0.0"
+  _st_assert "version_differs: empty new → 1" 1 version_differs "1.0.0" ""
+
+  # _store_component: bundle pins are never updatable, normal rows only on drift
+  COMPONENTS=(); CUR_VERSIONS=(); NEW_VERSIONS=(); UPDATE_METHODS=(); CATEGORIES=(); UPDATE_AVAILABLE=()
+  _store_component "test-pin" "1.0.0" "2.0.0" "bundle-pin" "tool"
+  if [ "${UPDATE_AVAILABLE[0]}" = "no" ]; then log_ok "selftest: bundle-pin with drift stays not-updatable"; else log_error "selftest: bundle-pin with drift became updatable"; _fail=$((_fail + 1)); fi
+  _store_component "test-tool" "1.0.0" "2.0.0" "npm:x" "tool"
+  if [ "${UPDATE_AVAILABLE[1]}" = "yes" ]; then log_ok "selftest: normal row with drift is updatable"; else log_error "selftest: normal row with drift not updatable"; _fail=$((_fail + 1)); fi
+  _store_component "test-tool2" "1.0.0" "1.0.0" "npm:y" "tool"
+  if [ "${UPDATE_AVAILABLE[2]}" = "no" ]; then log_ok "selftest: normal row without drift is not updatable"; else log_error "selftest: normal row without drift updatable"; _fail=$((_fail + 1)); fi
+
+  # _reorder_opencode_first: opencode first, the rest keep their order
+  COMPONENTS=("opencode" "slim" "codex" "claude-code")
+  SELECTED=(1 0 3)
+  _reorder_opencode_first
+  if [ "${SELECTED[0]}" = "0" ] && [ "${SELECTED[1]}" = "1" ] && [ "${SELECTED[2]}" = "3" ]; then
+    log_ok "selftest: reorder puts opencode first, keeps the rest"
+  else
+    log_error "selftest: reorder got [${SELECTED[*]}], expected [0 1 3]"
+    _fail=$((_fail + 1))
+  fi
+  SELECTED=(1 3)
+  _reorder_opencode_first
+  if [ "${SELECTED[0]}" = "1" ] && [ "${SELECTED[1]}" = "3" ]; then
+    log_ok "selftest: reorder is a no-op without opencode"
+  else
+    log_error "selftest: reorder no-op case changed the order"
+    _fail=$((_fail + 1))
+  fi
+
+  # _slim_floor_ok: the floor guard's four cases
+  _st_assert "floor: below floor + not selected → refuse" 1 _slim_floor_ok "2.2.0" "2.3.0" false
+  _st_assert "floor: below floor + selected → allow" 0 _slim_floor_ok "2.2.0" "2.3.0" true
+  _st_assert "floor: at floor + not selected → allow" 0 _slim_floor_ok "2.3.0" "2.3.0" false
+  _st_assert "floor: empty version + not selected → refuse" 1 _slim_floor_ok "" "2.3.0" false
+
+  # _maybe_commit: the --no-commit gating against a scratch git repo
+  local _scratch _saved_pd _saved_nc
+  _scratch=$(mktemp -d)
+  if git -C "$_scratch" init -q >/dev/null 2>&1 \
+     && git -C "$_scratch" config user.email t@t >/dev/null 2>&1 \
+     && git -C "$_scratch" config user.name t >/dev/null 2>&1 \
+     && echo v1 > "$_scratch/pin.conf" \
+     && git -C "$_scratch" add pin.conf >/dev/null 2>&1 \
+     && git -C "$_scratch" commit -qm init >/dev/null 2>&1; then
+    _saved_pd="$PROJECT_DIR"; _saved_nc="$NO_COMMIT"
+    PROJECT_DIR="$_scratch"
+    echo v2 > "$_scratch/pin.conf"
+    NO_COMMIT=true
+    _maybe_commit "test bump" pin.conf >/dev/null 2>&1
+    if [ -z "$(git -C "$_scratch" log --oneline 2>/dev/null | grep 'test bump')" ]; then
+      log_ok "selftest: --no-commit makes no commit"
+    else
+      log_error "selftest: --no-commit committed anyway"
+      _fail=$((_fail + 1))
+    fi
+    NO_COMMIT=false
+    _maybe_commit "test bump2" pin.conf >/dev/null 2>&1
+    if [ -n "$(git -C "$_scratch" log --oneline 2>/dev/null | grep 'test bump2')" ]; then
+      log_ok "selftest: without --no-commit the commit lands"
+    else
+      log_error "selftest: without --no-commit no commit was made"
+      _fail=$((_fail + 1))
+    fi
+    PROJECT_DIR="$_saved_pd"
+    NO_COMMIT="$_saved_nc"
+  else
+    log_error "selftest: could not set up the scratch git repo"
+    _fail=$((_fail + 1))
+  fi
+  rm -rf "$_scratch"
+
+  if [ "$_fail" -eq 0 ]; then
+    log_done "selftest passed (15 fixtures)"
+  else
+    log_error "selftest failed ($_fail fixture(s))"
+  fi
+  return "$_fail"
+}
+
 # ── Main ──
 log_step "Component Update Check"
+
+# Selftest dispatch: fixtures only — no network, no version checks.
+if [ "$SELFTEST" = true ]; then
+  run_selftest && exit 0 || exit $?
+fi
 
 echo ""
 echo -e "  ${C_DIM}Project version: v${PROJECT_VERSION}${C_RESET}"
@@ -591,6 +767,18 @@ fi
 if [ ${#SELECTED[@]} -eq 0 ]; then
   log_info "No components selected"
   exit 0
+fi
+
+# Enforce opencode-before-slim ordering when both are selected: slim's installer
+# requires opencode >= $OPENCODE_MIN_VERSION, so the binary upgrade must run
+# first regardless of the user's selection order. Also expose whether opencode
+# is selected so the slim method's floor guard knows the upgrade is coming.
+OPENCODE_UPDATE_SELECTED=false
+for idx in "${SELECTED[@]}"; do
+  if [ "${COMPONENTS[$idx]}" = "opencode" ]; then OPENCODE_UPDATE_SELECTED=true; fi
+done
+if [ "$OPENCODE_UPDATE_SELECTED" = true ]; then
+  _reorder_opencode_first
 fi
 
 # Confirm

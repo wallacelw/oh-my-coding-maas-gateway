@@ -100,16 +100,24 @@ bundle_exists_one() {
   [ -d "$dir" ]
 }
 
-# True when the installed bundle matches the source tree exactly (every file).
-# Returns 1 when any file is missing or differs (NEW/STALE both → not current).
+# True when the installed bundle matches the source tree exactly (every
+# file, both directions). Returns 1 when any file is missing, differs, or
+# exists only on one side (NEW/STALE/removed-upstream all → not current).
 bundle_is_current() {
   local tool="$1" name="$2" src="$3" dest f rel
   dest=$(bundle_dest_dir "$tool" "$name") || return 1
   [ -d "$dest" ] || return 1
+  # src → dest: every source file present and identical.
   while IFS= read -r -d '' f; do
     rel="${f#"$src"/}"
     cmp -s "$f" "$dest/$rel" || return 1
   done < <(find "$src" -type f -print0 2>/dev/null)
+  # dest → src: no file left over from a previous bundle version
+  # (deleted upstream) — the trees must match exactly.
+  while IFS= read -r -d '' f; do
+    rel="${f#"$dest"/}"
+    [ -f "$src/$rel" ] || return 1
+  done < <(find "$dest" -type f -print0 2>/dev/null)
   return 0
 }
 

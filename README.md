@@ -1,27 +1,27 @@
 # oh-my-coding-maas-gateway
 
 LiteLLM proxy routing Huawei MaaS models to opencode, Codex CLI, Claude
-Code CLI, and Pi agent — with virtual keys, multi-key load balancing,
-dual-format endpoints, and Prometheus + Grafana observability.
+Code CLI, and Pi agent — with per-tool virtual keys, dual-format
+endpoints, and Prometheus + Grafana observability.
 
 ---
 
 ## What Is This?
 
 A self-hosted gateway that sits between your coding tools and Huawei ModelArts
-MaaS, giving you load balancing, virtual keys, budget tracking, and
+MaaS, giving you per-tool virtual keys, budget tracking, and
 observability — all through a single local proxy.
 
 ```
   Tools               LiteLLM (:4000)                  Huawei MaaS
   ─────               ───────────────                  ────────────
 
-  opencode    ──→ /v1/chat/completions ──→ openai/ provider    ──→ MaaS OpenAI endpoint
-  Codex CLI   ──→ /v1/responses        ──→ openai/ provider    ──→ MaaS OpenAI endpoint
+  opencode    ──→ /v1/chat/completions ──→ huawei_maas/ provider    ──→ MaaS OpenAI endpoint
+  Codex CLI   ──→ /v1/responses        ──→ huawei_maas/ provider    ──→ MaaS OpenAI endpoint
   Claude Code ──→ /v1/messages         ──→ anthropic/ provider ──→ MaaS Anthropic endpoint
-  Pi agent    ──→ /v1/chat/completions ──→ openai/ provider    ──→ MaaS OpenAI endpoint
+  Pi agent    ──→ /v1/chat/completions ──→ huawei_maas/ provider    ──→ MaaS OpenAI endpoint
 
-  LiteLLM: load-balances across N MaaS keys · PostgreSQL (internal :5432, not published)
+  LiteLLM: routes to the single MaaS key per model · PostgreSQL (internal :5432, not published)
   Observability: LiteLLM ──/metrics──→ Prometheus (:9090) ──→ Grafana (:3000)
 ```
 
@@ -34,7 +34,8 @@ input — first multimodal model)
 
 The bootstrap script is the only installation method. It handles
 everything — prerequisites, Docker stack, coding tools, virtual keys,
-companion skill + agent tool bundles (default-on), then validation.
+the companion skill + agent tool bundles (installed by step 04; opt out
+with `--no-skill`/`--no-bundles`), then validation.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/wallacelw/oh-my-coding-maas-gateway/main/scripts/bootstrap.sh | bash
@@ -44,9 +45,9 @@ Bootstrap will collect your Huawei MaaS API key (validated prompt, or
 `--api-key=` / env var), show an interactive
 menu to select which coding tools to install, auto-install prerequisites,
 deploy the proxy + observability stack, configure each tool with its own
-virtual key, install (default-on; opt out with `--no-skill`/`--no-bundles`)
-the companion skill
-and agent tool bundles, then run validation. Bootstrap's menus are the only
+virtual key, install the companion skill
+and agent tool bundles (step 04's defaults; opt out with
+`--no-skill`/`--no-bundles`), then run validation. Bootstrap's menus are the only
 interactive part — the pipeline itself runs non-interactive.
 
 ### Non-interactive
@@ -84,51 +85,19 @@ Monitor at `http://localhost:3000` (Grafana) or `http://localhost:4000/ui`
 
 ## Upgrade
 
-Same command — bootstrap detects existing install, compares versions, and
-pulls updates. All secrets and data preserved.
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/wallacelw/oh-my-coding-maas-gateway/main/scripts/bootstrap.sh | bash
-```
-
-Or non-interactive:
-
-```bash
-curl -fsSL https://raw.githubusercontent.com/wallacelw/oh-my-coding-maas-gateway/main/scripts/bootstrap.sh | bash -s -- -y
-```
-
-In non-interactive mode, if `git pull` fails, bootstrap warns about the
-local commits and uncommitted changes it is discarding, then resets to
-`origin/main` — `.env`, the generated LiteLLM config, and Docker volumes
-are preserved; tracked repo files, including config templates, are reset.
-
-After upgrade, restart any running coding tools — plugin/preset changes
-are not hot-reloaded.
-
-### Update coding tools only
-
-To check and update individual components (opencode, Codex, Claude Code,
-Pi, LiteLLM, Grafana, Prometheus; `rea-agents`/`@drawio/mcp` show as
-bundle-pin drift rows and PostgreSQL is listed as pinned and
-display-only — none of the three ever auto-updated) without re-running the
-full pipeline:
-
-```bash
-./scripts/update.sh              # interactive: show versions, select which to update
-./scripts/update.sh --check      # show version table only
-./scripts/update.sh --all        # update all with updates available
-./scripts/update.sh --dry-run    # show what would be updated, no changes
-```
-
-Does not touch passwords, API keys, or virtual keys. Note: updating
-Docker images or slim plugin modifies `docker-compose.yml` and
-`scripts/03a_opencode.sh` in-place — changes are auto-committed.
+Same command as install — bootstrap detects the existing install, pulls
+updates, then re-runs idempotently; all secrets and data are preserved.
+Restart any running coding tools afterward (plugin/preset changes are not
+hot-reloaded). See [INSTALLATION.md § Upgrade](./INSTALLATION.md#upgrade)
+for the full procedure, including non-interactive reset behavior, and
+[§ Updating coding tools](./INSTALLATION.md#updating-coding-tools) for
+`./scripts/update.sh`.
 
 ---
 
 ## Companion Skill
 
-During installation (step 04), bootstrap installs (default-on) [SKILL.md](./SKILL.md)
+During installation (step 04), bootstrap installs [SKILL.md](./SKILL.md)
 (plus the REA/drawio bundles) into each detected coding agent — without a menu
 (opt out via `--no-skill`/`--no-bundles`); only standalone interactive runs of
 step 04 show the bundle menu. These include two agent tool bundles: **REA** (reverse-engineering MCP +
@@ -146,23 +115,24 @@ audit in [REFERENCE.md](./REFERENCE.md)).
 
 ## Uninstall
 
-```bash
-./scripts/uninstall.sh --all --dry-run   # preview
-./scripts/uninstall.sh --tool=opencode   # remove one agent
-./scripts/uninstall.sh --all             # remove everything
-```
+`./scripts/uninstall.sh` removes all or part of the installation. See
+[INSTALLATION.md § Uninstall](./INSTALLATION.md#uninstall) for the full flag
+reference and examples.
 
 ---
 
 ## Backup
 
+The database is reproducible state (virtual keys re-mint via a 03x
+re-run; spend history is 30-day-bounded; the admin account re-creates
+via `/user/update`), so no backup script ships. To preserve data before
+a `docker compose down -v` reset, dump manually:
+
 ```bash
-./scripts/06_backup.sh                  # dump LiteLLM DB (spend history, keys, budgets)
-./scripts/06_backup.sh --restore FILE   # restore from a dump
-./scripts/07_dashboard_shots.sh         # capture Grafana dashboard screenshots (visual verification)
+docker compose exec -T db pg_dump --clean --if-exists -U llmproxy litellm > dump.sql
 ```
 
-Run before `docker compose down -v` — the DB volume is destroyed otherwise.
+See [REFERENCE.md § Database dump & restore](./REFERENCE.md#database-dump--restore-manual).
 
 ---
 
@@ -173,5 +143,7 @@ Run before `docker compose down -v` — the DB volume is destroyed otherwise.
 | **[INSTALLATION.md](./INSTALLATION.md)** | Everyone | Install process, pipeline, flags, env vars, prerequisites, per-tool usage, monitoring, remote access, recovery, upgrade |
 | **[SKILL.md](./SKILL.md)** | Agents | Operational companion: install, upgrade, diagnose, key/model management, recovery |
 | **[REFERENCE.md](./REFERENCE.md)** | Everyone | Architecture, config, env vars, tool integration, repair guide, lifecycle |
+| **[TOOLS.md](./TOOLS.md)** | Everyone | The five-tool capability/limitation comparison (the shared backbone + the per-tool dimension tables) |
 | **[CHANGELOG.md](./CHANGELOG.md)** | Everyone | Version history |
 | **[AGENTS.md](./AGENTS.md)** | Contributors | Development rules, validation, commit conventions |
+| **[testing/README.md](./testing/README.md)** | Contributors | The sandbox lifecycle + the testing best practices |

@@ -506,11 +506,12 @@ if [ "$TOOL_SPECIFIED" = false ] && is_interactive && [ "$AUTO_YES" = false ]; t
     printf "    ${C_DIM}%-14s${C_RESET} %s\n" "Codex:"        "$([ "$INSTALL_CODEX" = true ] && _yes || _no)"
     printf "    ${C_DIM}%-14s${C_RESET} %s\n" "Claude Code:"  "$([ "$INSTALL_CLAUDE_CODE" = true ] && _yes || _no)"
     printf "    ${C_DIM}%-14s${C_RESET} %s\n" "Pi:"           "$([ "$INSTALL_PI" = true ] && _yes || _no)"
-    # Bundles are default-on and confirmed inside step 04 (no toggle here).
+    # Bundles install with step 04's defaults; the opt-out is --no-bundles
+    # (04's interactive menu is bypassed under bootstrap's AUTO_YES).
     if [ "$NO_BUNDLES" = true ]; then
       printf "    ${C_DIM}%-14s${C_RESET} %b\n" "Agent bundles:" "${C_DIM}no (--no-bundles)${C_RESET}"
     else
-      printf "    ${C_DIM}%-14s${C_RESET} %b\n" "Agent bundles:" "REA + drawio (default on — confirmed in step 04; installs Node 22 if missing)"
+      printf "    ${C_DIM}%-14s${C_RESET} %b\n" "Agent bundles:" "companion skill + REA + drawio (installed by step 04 — opt out with --no-bundles; installs Node 22 if missing)"
     fi
 
     # ── Selection-driven prerequisite summary (prereq → needed by) ──
@@ -563,7 +564,7 @@ if [ "$TOOL_SPECIFIED" = true ] || ! is_interactive; then
   if [ "$NO_BUNDLES" = true ]; then
     printf "    ${C_DIM}%-14s${C_RESET} %b\n" "Agent bundles:" "${C_DIM}no (--no-bundles)${C_RESET}"
   else
-    printf "    ${C_DIM}%-14s${C_RESET} %b\n" "Agent bundles:" "REA + drawio (default on — confirmed in step 04; installs Node 22 if missing)"
+    printf "    ${C_DIM}%-14s${C_RESET} %b\n" "Agent bundles:" "companion skill + REA + drawio (installed by step 04 — opt out with --no-bundles; installs Node 22 if missing)"
   fi
 fi
 echo ""
@@ -800,7 +801,7 @@ if [ "$INSTALL_CODEX" = true ] && [ -f "$HOME/.codex/.env" ]; then
 fi
 if [ "$INSTALL_CLAUDE_CODE" = true ] && [ -f "$HOME/.claude/settings.json" ]; then
   printf "  ${C_DIM}%-20s${C_RESET} %s\n" "Claude Code config:" "~/.claude/settings.json"
-  CLAUDE_VK=$(jq -r '.env.ANTHROPIC_API_KEY // empty' "$HOME/.claude/settings.json" 2>/dev/null || true)
+  CLAUDE_VK=$(jq -r '.env.ANTHROPIC_AUTH_TOKEN // .env.ANTHROPIC_API_KEY // empty' "$HOME/.claude/settings.json" 2>/dev/null || true)
   [ -n "$CLAUDE_VK" ] && printf "  ${C_DIM}%-20s${C_RESET} %s\n" "Claude Code key:"    "$(mask_key "$CLAUDE_VK")"
 fi
 if [ "$INSTALL_PI" = true ] && [ -f "$HOME/.pi/agent/models.json" ]; then

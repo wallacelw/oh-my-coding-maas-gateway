@@ -125,8 +125,22 @@ fail_n() { local n="$1"; shift; FAIL=$((FAIL + n)); log_error "$*"; }
 # values (which can include apiKey fields) never leak into logs.
 jqc() { printf '%s' "$1" | jq -e "$2" >/dev/null 2>&1; }
 
-# Get file permissions (Linux stat -c or BSD stat -f)
-file_perms() { stat -c '%a' "$1" 2>/dev/null || stat -f '%Lp' "$1" 2>/dev/null; }
+# Print one deployment block from the LiteLLM config: from the
+# "- model_name: <name>" line up to (not including) the next
+# "- model_name:" line or EOF. Block-scoped by construction — a growing
+# deployment block can never silently leak a check into the next block
+# (the fixed-distance grep -A 20 checks this replaces could).
+# Usage: deployment_block <config_file> <model_name>
+deployment_block() {
+  local config="$1" name="$2"
+  awk -v m="model_name: ${name}$" '
+    BEGIN { gsub(/\./, "\\.", m) }
+    $0 ~ "^[[:space:]]*- " m { found = 1; next }
+    found && /^[[:space:]]*- model_name:/ { exit }
+    found && /^[^[:space:]-]/ { exit }
+    found { print }
+  ' "$config" 2>/dev/null
+}
 
 # Check multiple jq expressions against a config (args: config desc expr desc expr ...)
 check_jq() {
@@ -137,13 +151,38 @@ check_jq() {
   done
 }
 
+# Verify a config file is mode 600 — pass on match, warn otherwise.
+# Usage: check_perms_600 <label> <file>
+check_perms_600() {
+  local label="$1" file="$2" perms
+  perms=$(file_perms "$file")
+  if [ "$perms" = "600" ]; then
+    pass "$label permissions 600"
+  else
+    warn "$label permissions $perms (expected 600)"
+  fi
+}
+
+# Check a coding-tool binary is on PATH — pass with its version, fail with a
+# per-tool install hint. Usage: check_binary_installed <tool>
+check_binary_installed() {
+  local tool="$1" hint
+  case "$tool" in
+    opencode) hint="curl -fsSL https://opencode.ai/v2/install | bash" ;;
+    codex)    hint="npm install -g @openai/codex" ;;
+    claude)   hint="npm install -g @anthropic-ai/claude-code" ;;
+    pi)       hint="./scripts/03d_pi.sh or curl -fsSL https://pi.dev/install.sh | sh" ;;
+    *)        hint="install $tool" ;;
+  esac
+  if command -v "$tool" &>/dev/null; then
+    pass "$tool installed: $("$tool" --version 2>/dev/null || echo 'unknown')"
+  else
+    fail "$tool not found — run: $hint"
+  fi
+}
+
 # ── Load .env if present ──
 source_env "$PROJECT_DIR"
-KEY_COUNT="${HUAWEI_MAAS_API_KEY_COUNT:-1}"
-if ! [[ "$KEY_COUNT" =~ ^[0-9]+$ ]]; then
-  log_error "HUAWEI_MAAS_API_KEY_COUNT must be a positive integer. Got: $KEY_COUNT"
-  exit 1
-fi
 
 log_step "oh-my-coding-maas-gateway — Validation"
 if [ "$DRY_RUN" = true ]; then
@@ -168,6 +207,7 @@ if [ "$RUN_LITELLM" = true ]; then
   log_info "A1. .env completeness and permissions"
   if [ -f "$PROJECT_DIR/.env" ]; then
     pass ".env exists"
+    # Kept inline (not check_perms_600): wording differs ("are 0600" vs "permissions 600").
     PERMS=$(file_perms "$PROJECT_DIR/.env")
     if [ "$PERMS" = "600" ]; then
       pass ".env permissions are 0600"
@@ -182,11 +222,6 @@ if [ "$RUN_LITELLM" = true ]; then
         pass "$VAR is set (len=${#VAL})"
       fi
     done
-    if [ -n "${HUAWEI_MAAS_API_KEY_COUNT:-}" ]; then
-      pass "HUAWEI_MAAS_API_KEY_COUNT = $HUAWEI_MAAS_API_KEY_COUNT"
-    else
-      warn "HUAWEI_MAAS_API_KEY_COUNT not set (defaulting to 1)"
-    fi
 
     # C1: BIND_ADDRESS exposure check
     BIND_ADDR="${BIND_ADDRESS:-127.0.0.1}"
@@ -210,14 +245,23 @@ if [ "$RUN_LITELLM" = true ]; then
       fi
     fi
 
-    # H2: All MaaS API keys present
-    for i in $(seq 0 $((KEY_COUNT - 1))); do
-      VAR="HUAWEI_MAAS_API_KEY_$i"
-      VAL="${!VAR:-}"
+    # H2: Legacy multi-key vars must be gone (single-key topology since the
+    # 1a review; stale vars are ignored — re-run 01_env.sh to clean .env)
+    LEGACY_KEY_VARS=$(grep -cE '^HUAWEI_MAAS_API_KEY_(COUNT|[0-9]+)=' "$PROJECT_DIR/.env" 2>/dev/null || true); LEGACY_KEY_VARS=${LEGACY_KEY_VARS:-0}
+    if [ "$LEGACY_KEY_VARS" -eq 0 ]; then
+      pass "No legacy multi-key vars in .env"
+    else
+      warn "Legacy multi-key vars present in .env ($LEGACY_KEY_VARS line(s)) — ignored; re-run scripts/01_env.sh to clean"
+    fi
+
+    # H2b: Endpoint base vars present (referenced via os.environ/ in config.yaml;
+    # an unset var deploys deployments with an empty base)
+    for base_var in HUAWEI_MAAS_API_BASE HUAWEI_MAAS_ANTHROPIC_API_BASE; do
+      VAL="${!base_var:-}"
       if [ -z "$VAL" ]; then
-        fail "$VAR is not set in .env (referenced by config.yaml)"
+        fail "$base_var is not set in .env (referenced by config.yaml)"
       else
-        pass "$VAR is set (len=${#VAL})"
+        pass "$base_var is set"
       fi
     done
 
@@ -342,28 +386,14 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
   echo ""
   log_info "A4. Config validation"
   CONFIG_FILE="$PROJECT_DIR/configs/litellm/config.yaml"
-  TEMPLATE_FILE="$PROJECT_DIR/configs/litellm/config.yaml.template"
   if [ -f "$CONFIG_FILE" ]; then
     pass "litellm_config.yaml exists (generated)"
     DEPLOYMENT_COUNT=$(grep -c '^[[:space:]]*- model_name:' "$CONFIG_FILE" 2>/dev/null || true); DEPLOYMENT_COUNT=${DEPLOYMENT_COUNT:-0}
-    EXPECTED_DEPLOYMENTS=$((KEY_COUNT * MODEL_COUNT * 2))
+    EXPECTED_DEPLOYMENTS=$((MODEL_COUNT * 2))
     if [ "$DEPLOYMENT_COUNT" = "$EXPECTED_DEPLOYMENTS" ]; then
-      pass "Deployment count: $DEPLOYMENT_COUNT ($MODEL_COUNT models × $KEY_COUNT keys × 2 formats)"
+      pass "Deployment count: $DEPLOYMENT_COUNT ($MODEL_COUNT models × 2 formats)"
     else
-      warn "Deployment count: $DEPLOYMENT_COUNT (expected $EXPECTED_DEPLOYMENTS = $MODEL_COUNT models × $KEY_COUNT keys × 2 formats)"
-    fi
-    if [ -f "$TEMPLATE_FILE" ]; then
-      # Template-sync check: assumes template contains only OpenAI entries.
-      # The * 2 accounts for Anthropic entries added by 02_litellm.sh.
-      # If Anthropic entries are ever added to the template, this check breaks.
-      TEMPLATE_MODELS=$(grep -c '^[[:space:]]*- model_name:' "$TEMPLATE_FILE" 2>/dev/null || true); TEMPLATE_MODELS=${TEMPLATE_MODELS:-0}
-      GENERATED_MODELS=$(grep -c '^[[:space:]]*- model_name:' "$CONFIG_FILE" 2>/dev/null || true); GENERATED_MODELS=${GENERATED_MODELS:-0}
-      EXPECTED_FROM_TEMPLATE=$((TEMPLATE_MODELS * KEY_COUNT * 2))
-      if [ "$GENERATED_MODELS" = "$EXPECTED_FROM_TEMPLATE" ]; then
-        pass "Model catalog: template and generated config are in sync ($GENERATED_MODELS = $TEMPLATE_MODELS × $KEY_COUNT keys × 2 formats)"
-      else
-        warn "Model catalog drift: template has $TEMPLATE_MODELS entries, generated has $GENERATED_MODELS (expected $EXPECTED_FROM_TEMPLATE)"
-      fi
+      warn "Deployment count: $DEPLOYMENT_COUNT (expected $EXPECTED_DEPLOYMENTS = $MODEL_COUNT models × 2 formats)"
     fi
 
     # H5: Config freshness (.env vs config.yaml)
@@ -378,13 +408,8 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
 
     # M3: Router settings in config
     if grep -q 'routing_strategy:' "$CONFIG_FILE" 2>/dev/null; then
-      pass "Router: routing_strategy configured"
-      if grep -q 'routing_strategy: usage-based-routing-v2' "$CONFIG_FILE" 2>/dev/null; then
-        pass "Router: routing-level TPM/RPM enforcement active (usage-based-routing-v2)"
-      else
-        warn "Router: routing-level TPM/RPM enforcement only active under usage-based-routing-v2"
-        log_dim "  Fix: ./scripts/02_litellm.sh (regenerate config with the default strategy)"
-      fi
+      STRAT=$(grep -oE 'routing_strategy: [a-z0-9-]+' "$CONFIG_FILE" 2>/dev/null | head -1 | sed 's/routing_strategy: //')
+      pass "Router: routing_strategy configured ($STRAT)"
     else
       warn "Router: routing_strategy not set in config"
     fi
@@ -393,11 +418,22 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
     else
       warn "Router: enable_pre_call_checks missing — oversized prompts go upstream instead of failing fast"
     fi
-    if grep -q 'RateLimitErrorAllowedFails' "$CONFIG_FILE" 2>/dev/null; then
-      pass "Router: 429-specific allowed_fails_policy configured"
+    # trusted_proxy_ranges: activates the per-source failed-login limiter
+    # ([] = direct connections, the documented value for this deployment)
+    if grep -q 'trusted_proxy_ranges: \[\]' "$CONFIG_FILE" 2>/dev/null; then
+      pass "Security: trusted_proxy_ranges [] set (per-source login limiter active)"
     else
-      fail "Router: allowed_fails_policy missing — upstream 429s trigger cooldown after allowed_fails"
+      warn "Security: trusted_proxy_ranges not set to [] — per-source failed-login limiter inactive (startup warning)"
+    fi
+    # Rate-limit allowed_fails_policy must be ABSENT: with one deployment per
+    # model_name, any RateLimitErrorAllowedFails value bypasses LiteLLM's
+    # lone-deployment protection and converts upstream 429 bursts into
+    # cooldown outages of the only deployment (1b review, empirically shown).
+    if grep -q 'RateLimitErrorAllowedFails' "$CONFIG_FILE" 2>/dev/null; then
+      fail "Router: rate-limit allowed_fails_policy present — bypasses the lone-deployment protection (429s would bench the only deployment)"
       log_dim "  Fix: ./scripts/02_litellm.sh (regenerate config)"
+    else
+      pass "Router: no rate-limit allowed_fails_policy (lone-deployment protection active)"
     fi
     if grep -q 'callbacks:' "$CONFIG_FILE" 2>/dev/null && grep -q 'prometheus' "$CONFIG_FILE" 2>/dev/null; then
       pass "LiteLLM: prometheus callback configured"
@@ -406,21 +442,46 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
     fi
 
     # ── P4: catalog-derived feature coverage ──
-    # Catalog-derived counts (from helpers/models.sh)
+    # Catalog-derived counts (from helpers/models.sh). OpenAI-format
+    # deployments use the native huawei_maas/<model> provider (cost map
+    # supplies pricing/metadata — no model_info emitted); only the
+    # Anthropic-format (claude-*) passthrough deployments carry model_info,
+    # so every model_info-derived count is × 1 format (1 deployment per model
+    # per format — single key).
     OFF_PEAK_COUNT=${#OFF_PEAK_PRICING[@]}
     REASONING_COUNT=${#REASONING_MODELS[@]}
     VISION_COUNT=${#VISION_MODELS[@]}
-    # Off-peak pricing: OFF_PEAK_COUNT models × 2 formats × keys
+
+    # Native upstream wiring: MODEL_COUNT models on the OpenAI format
+    HUAWEI_MAAS_UPSTREAMS=$(grep -c 'model: huawei_maas/' "$CONFIG_FILE" 2>/dev/null || true); HUAWEI_MAAS_UPSTREAMS=${HUAWEI_MAAS_UPSTREAMS:-0}
+    EXPECTED_NATIVE=$MODEL_COUNT
+    if [ "$HUAWEI_MAAS_UPSTREAMS" = "$EXPECTED_NATIVE" ]; then
+      pass "Native huawei_maas upstreams: $HUAWEI_MAAS_UPSTREAMS (expected $EXPECTED_NATIVE)"
+    else
+      fail "Native huawei_maas upstreams: $HUAWEI_MAAS_UPSTREAMS (expected $EXPECTED_NATIVE)"
+    fi
+
+    # Manual model_info must exist ONLY on the Anthropic passthrough deployments
+    # (max_input_tokens is a model_info-only field — the off-peak blocks share
+    # the cost-field names, so those would double-count)
+    MANUAL_COSTS=$(grep -c 'max_input_tokens:' "$CONFIG_FILE" 2>/dev/null || true); MANUAL_COSTS=${MANUAL_COSTS:-0}
+    if [ "$MANUAL_COSTS" = "$EXPECTED_NATIVE" ]; then
+      pass "Manual model_info confined to Anthropic deployments: $MANUAL_COSTS (expected $EXPECTED_NATIVE)"
+    else
+      fail "Manual model_info count: $MANUAL_COSTS (expected $EXPECTED_NATIVE — Anthropic-only)"
+    fi
+
+    # Off-peak pricing: OFF_PEAK_COUNT models × 1 format (Anthropic)
     OFF_PEAK_BLOCKS=$(grep -c 'off_peak_pricing:' "$CONFIG_FILE" 2>/dev/null || true); OFF_PEAK_BLOCKS=${OFF_PEAK_BLOCKS:-0}
-    EXPECTED_OFF_PEAK=$((OFF_PEAK_COUNT * 2 * KEY_COUNT))
+    EXPECTED_OFF_PEAK=$OFF_PEAK_COUNT
     if [ "$OFF_PEAK_BLOCKS" = "$EXPECTED_OFF_PEAK" ]; then
       pass "Off-peak pricing blocks present (expected $EXPECTED_OFF_PEAK)"
     else
       fail "Off-peak pricing blocks: $OFF_PEAK_BLOCKS (expected $EXPECTED_OFF_PEAK)"
     fi
 
-    # Capability flag counts: MODEL_COUNT models × 2 formats × keys
-    EXPECTED_CAP=$((MODEL_COUNT * 2 * KEY_COUNT))
+    # Capability flag counts: MODEL_COUNT models × 1 format (Anthropic)
+    EXPECTED_CAP=$MODEL_COUNT
     for flag in 'mode: chat' 'supports_function_calling: true' 'description:' 'organization: Huawei Cloud'; do
       FLAG_COUNT=$(grep -c "$flag" "$CONFIG_FILE" 2>/dev/null || true); FLAG_COUNT=${FLAG_COUNT:-0}
       if [ "$FLAG_COUNT" = "$EXPECTED_CAP" ]; then
@@ -430,47 +491,50 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
       fi
     done
 
-    # supports_reasoning: REASONING_COUNT models × 2 formats × keys = true
-    # Remaining (MODEL_COUNT - REASONING_COUNT) models × 2 formats × keys = false
+    # supports_reasoning: REASONING_COUNT models × 1 format = true
+    # Remaining (MODEL_COUNT - REASONING_COUNT) models × 1 format = false
     REASONING_TRUE_COUNT=$(grep -c 'supports_reasoning: true' "$CONFIG_FILE" 2>/dev/null || true); REASONING_TRUE_COUNT=${REASONING_TRUE_COUNT:-0}
-    EXPECTED_REASONING_TRUE=$((REASONING_COUNT * 2 * KEY_COUNT))
+    EXPECTED_REASONING_TRUE=$REASONING_COUNT
     if [ "$REASONING_TRUE_COUNT" = "$EXPECTED_REASONING_TRUE" ]; then
       pass "supports_reasoning: true count: $REASONING_TRUE_COUNT (expected $EXPECTED_REASONING_TRUE)"
     else
       fail "supports_reasoning: true count: $REASONING_TRUE_COUNT (expected $EXPECTED_REASONING_TRUE)"
     fi
     REASONING_FALSE_COUNT=$(grep -c 'supports_reasoning: false' "$CONFIG_FILE" 2>/dev/null || true); REASONING_FALSE_COUNT=${REASONING_FALSE_COUNT:-0}
-    EXPECTED_REASONING_FALSE=$(( (MODEL_COUNT - REASONING_COUNT) * 2 * KEY_COUNT ))
+    EXPECTED_REASONING_FALSE=$((MODEL_COUNT - REASONING_COUNT))
     if [ "$REASONING_FALSE_COUNT" = "$EXPECTED_REASONING_FALSE" ]; then
       pass "supports_reasoning: false count: $REASONING_FALSE_COUNT (expected $EXPECTED_REASONING_FALSE)"
     else
       fail "supports_reasoning: false count: $REASONING_FALSE_COUNT (expected $EXPECTED_REASONING_FALSE)"
     fi
 
-    # supports_vision: VISION_COUNT models × 2 formats × keys = true
-    # Remaining (MODEL_COUNT - VISION_COUNT) models × 2 formats × keys = false
+    # supports_vision: VISION_COUNT models × 1 format = true
+    # Remaining (MODEL_COUNT - VISION_COUNT) models × 1 format = false
     VISION_TRUE_COUNT=$(grep -c 'supports_vision: true' "$CONFIG_FILE" 2>/dev/null || true); VISION_TRUE_COUNT=${VISION_TRUE_COUNT:-0}
-    EXPECTED_VISION_TRUE=$((VISION_COUNT * 2 * KEY_COUNT))
+    EXPECTED_VISION_TRUE=$VISION_COUNT
     if [ "$VISION_TRUE_COUNT" = "$EXPECTED_VISION_TRUE" ]; then
       pass "supports_vision: true count: $VISION_TRUE_COUNT (expected $EXPECTED_VISION_TRUE)"
     else
       fail "supports_vision: true count: $VISION_TRUE_COUNT (expected $EXPECTED_VISION_TRUE)"
     fi
     VISION_FALSE_COUNT=$(grep -c 'supports_vision: false' "$CONFIG_FILE" 2>/dev/null || true); VISION_FALSE_COUNT=${VISION_FALSE_COUNT:-0}
-    EXPECTED_VISION_FALSE=$(( (MODEL_COUNT - VISION_COUNT) * 2 * KEY_COUNT ))
+    EXPECTED_VISION_FALSE=$((MODEL_COUNT - VISION_COUNT))
     if [ "$VISION_FALSE_COUNT" = "$EXPECTED_VISION_FALSE" ]; then
       pass "supports_vision: false count: $VISION_FALSE_COUNT (expected $EXPECTED_VISION_FALSE)"
     else
       fail "supports_vision: false count: $VISION_FALSE_COUNT (expected $EXPECTED_VISION_FALSE)"
     fi
 
-    # Off-peak pricing only on OFF_PEAK_PRICING models (both formats, all keys)
-    # Verify each expected model has at least one off_peak_pricing block per format.
-    # Pattern matches both OpenAI (deepseek-v4.1-flash-1017) and Anthropic (claude-deepseek-v4.1-flash-1017) variants.
+    # Off-peak pricing only on OFF_PEAK_PRICING models (Anthropic format only)
+    # Verify each expected model has at least one off_peak_pricing block.
+    # Only the Anthropic deployments carry the manual block — the native cost
+    # map covers the OpenAI side (claude-* names are custom, so they need it).
+    # Block-scoped via deployment_block (the claude-<model> deployment is
+    # where the block lives by design).
     for off_peak_entry in "${OFF_PEAK_PRICING[@]}"; do
       off_peak_model="${off_peak_entry%%|*}"
-      OFF_PEAK_FOR_MODEL=$(grep -A 20 "model_name: \\(claude-\\)\\?$off_peak_model" "$CONFIG_FILE" 2>/dev/null | grep -c 'off_peak_pricing:' || true); OFF_PEAK_FOR_MODEL=${OFF_PEAK_FOR_MODEL:-0}
-      EXPECTED_PER_MODEL=$((2 * KEY_COUNT))
+      OFF_PEAK_FOR_MODEL=$(deployment_block "$CONFIG_FILE" "claude-$off_peak_model" | grep -c 'off_peak_pricing:' || true); OFF_PEAK_FOR_MODEL=${OFF_PEAK_FOR_MODEL:-0}
+      EXPECTED_PER_MODEL=1
       if [ "$OFF_PEAK_FOR_MODEL" -ge "$EXPECTED_PER_MODEL" ]; then
         pass "Off-peak pricing present for $off_peak_model ($OFF_PEAK_FOR_MODEL blocks)"
       else
@@ -478,6 +542,7 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
       fi
     done
     # Verify off-peak pricing is NOT present for models without an OFF_PEAK_PRICING entry
+    # (neither of the model's two deployment blocks may carry it)
     for model_entry in "${MODELS[@]}"; do
       no_off_peak_model="${model_entry%%:*}"
       model_has_off_peak=false
@@ -490,13 +555,113 @@ print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
       if [ "$model_has_off_peak" = true ]; then
         continue
       fi
-      NO_OFF_PEAK=$(grep -A 20 "model_name: \\(claude-\\)\\?$no_off_peak_model" "$CONFIG_FILE" 2>/dev/null | grep -c 'off_peak_pricing:' || true); NO_OFF_PEAK=${NO_OFF_PEAK:-0}
-      if [ "$NO_OFF_PEAK" -eq 0 ]; then
+      NO_OFF_PEAK=$(deployment_block "$CONFIG_FILE" "$no_off_peak_model" | grep -c 'off_peak_pricing:' || true); NO_OFF_PEAK=${NO_OFF_PEAK:-0}
+      NO_OFF_PEAK_CLAUDE=$(deployment_block "$CONFIG_FILE" "claude-$no_off_peak_model" | grep -c 'off_peak_pricing:' || true); NO_OFF_PEAK_CLAUDE=${NO_OFF_PEAK_CLAUDE:-0}
+      if [ "$((NO_OFF_PEAK + NO_OFF_PEAK_CLAUDE))" -eq 0 ]; then
         pass "No off-peak pricing for $no_off_peak_model (correct)"
       else
-        fail "Off-peak pricing incorrectly present for $no_off_peak_model ($NO_OFF_PEAK blocks)"
+        fail "Off-peak pricing incorrectly present for $no_off_peak_model ($((NO_OFF_PEAK + NO_OFF_PEAK_CLAUDE)) blocks)"
       fi
     done
+
+    # ── P8: claude-* passthrough drift (the caching enablers) ──
+    # supported_endpoints with /v1/messages + cache_control_ttl: true are
+    # what enable Claude Code prompt caching through the native passthrough
+    # (~5x cheaper warm requests, 3c-verified). A silent regression — 02
+    # regenerated without them — restores full-price billing; these checks
+    # catch it.
+    for model_entry in "${MODELS[@]}"; do
+      IFS=':' read -r passthrough_model _ <<< "$model_entry"
+      PASSTHROUGH_BLOCK=$(deployment_block "$CONFIG_FILE" "claude-$passthrough_model")
+      if printf '%s' "$PASSTHROUGH_BLOCK" | grep -q 'supported_endpoints:' && printf '%s' "$PASSTHROUGH_BLOCK" | grep -q '/v1/messages'; then
+        pass "claude-$passthrough_model: supported_endpoints includes /v1/messages (native passthrough)"
+      else
+        fail "claude-$passthrough_model: supported_endpoints missing /v1/messages — the passthrough is OFF; re-run scripts/02_litellm.sh"
+      fi
+      if printf '%s' "$PASSTHROUGH_BLOCK" | grep -q 'cache_control_ttl: true'; then
+        pass "claude-$passthrough_model: cache_control_ttl true (cache_control survives the wire)"
+      else
+        fail "claude-$passthrough_model: cache_control_ttl not true — prompt caching would break; re-run scripts/02_litellm.sh"
+      fi
+    done
+
+    # ── Pricing drift: models.sh vs the container's huawei_maas cost map ──
+    # The manual Anthropic-side model_info must stay value-identical to the
+    # native huawei_maas/* rows of the cost map inside the running container
+    # (costs, context/output limits, off-peak block). Warned-skip when the
+    # container is not running (e.g. fresh-install validation pre-docker).
+    if docker compose -f "$PROJECT_DIR/docker-compose.yml" ps litellm --format '{{.State}}' 2>/dev/null | grep -q running; then
+      DRIFT_JSON="["
+      _first=1
+      for model_entry in "${MODELS[@]}"; do
+        IFS=':' read -r m _ _ _ max_in max_out in_cost out_cost cache_read _ <<< "$model_entry"
+        op_json=null
+        for op_entry in "${OFF_PEAK_PRICING[@]}"; do
+          if [ "${op_entry%%|*}" = "$m" ]; then
+            IFS='|' read -r op_hours op_in op_out op_cache <<< "${op_entry#*|}"
+            op_json="{\"hours\":\"$op_hours\",\"input\":$op_in,\"output\":$op_out,\"cache_read\":$op_cache}"
+            break
+          fi
+        done
+        [ "$_first" -eq 1 ] || DRIFT_JSON+=","
+        _first=0
+        DRIFT_JSON+="{\"model\":\"$m\",\"input\":$in_cost,\"output\":$out_cost,\"cache_read\":$cache_read,\"max_input\":$max_in,\"max_output\":$max_out,\"off_peak\":$op_json}"
+      done
+      DRIFT_JSON+="]"
+      DRIFT_RESULT=$(printf '%s' "$DRIFT_JSON" | docker compose -f "$PROJECT_DIR/docker-compose.yml" exec -T litellm python -c '
+import sys, json
+cat = json.load(sys.stdin)
+import litellm
+m = litellm.model_cost
+errs = []
+for c in cat:
+    name = c["model"]
+    row = m.get("huawei_maas/" + name)
+    if row is None:
+        errs.append(name + ": no huawei_maas row in cost map")
+        continue
+    for cat_key, row_key in (("input", "input_cost_per_token"), ("output", "output_cost_per_token"), ("cache_read", "cache_read_input_token_cost"), ("max_input", "max_input_tokens"), ("max_output", "max_output_tokens")):
+        got = row.get(row_key)
+        if got is None or abs(float(got) - float(c[cat_key])) > 1e-15:
+            errs.append(name + "." + row_key + ": catalog " + str(c[cat_key]) + " vs cost map " + str(got))
+    op = c["off_peak"]
+    row_op = row.get("off_peak_pricing")
+    if op is None:
+        if row_op:
+            errs.append(name + ".off_peak: catalog none vs cost map present")
+    elif not row_op:
+        errs.append(name + ".off_peak: catalog present vs cost map none")
+    else:
+        if row_op.get("hours_utc") != op["hours"]:
+            errs.append(name + ".off_peak.hours: " + op["hours"] + " vs " + str(row_op.get("hours_utc")))
+        for cat_key, row_key in (("input", "input_cost_per_token"), ("output", "output_cost_per_token"), ("cache_read", "cache_read_input_token_cost")):
+            got = row_op.get(row_key)
+            if got is None or abs(float(got) - float(op[cat_key])) > 1e-15:
+                errs.append(name + ".off_peak." + row_key + ": catalog " + str(op[cat_key]) + " vs cost map " + str(got))
+if errs:
+    print("DRIFT")
+    for e in errs:
+        print("  " + e)
+else:
+    print("OK " + str(len(cat)))
+' 2>/dev/null) || DRIFT_RESULT="EXEC-FAILED"
+      case "$DRIFT_RESULT" in
+        "OK "*)
+          pass "Pricing drift: catalog matches the container cost map (${DRIFT_RESULT#OK } models)"
+          ;;
+        DRIFT*)
+          fail "Pricing drift: models.sh vs container cost map"
+          printf '%s\n' "$DRIFT_RESULT" | while IFS= read -r _dl; do
+            [ "$_dl" = "DRIFT" ] || log_dim "  $_dl"
+          done
+          ;;
+        *)
+          warn "Pricing drift check could not run (container exec failed)"
+          ;;
+      esac
+    else
+      warn "Pricing drift check skipped (litellm container not running)"
+    fi
   else
     warn "litellm_config.yaml not found — run scripts/02_litellm.sh"
   fi
@@ -529,7 +694,11 @@ fi
 # ════════════════════════════════════════════════════════════════════════════
 # SECTION B: opencode Configuration Validation
 # ════════════════════════════════════════════════════════════════════════════
-if [ "$RUN_OPENCODE" = true ]; then
+if [ "$RUN_OPENCODE" = true ] && ! command -v opencode &>/dev/null; then
+  log_step "B. opencode Configuration"
+  log_dim "opencode not installed — section skipped (install via scripts/03a_opencode.sh, or pass --skip-opencode)"
+  echo ""
+elif [ "$RUN_OPENCODE" = true ]; then
   log_step "B. opencode Configuration"
 
   OPENCODE_DIR="$HOME/.config/opencode"
@@ -538,10 +707,25 @@ if [ "$RUN_OPENCODE" = true ]; then
 
   echo ""
   log_info "B1. opencode binary"
+  check_binary_installed opencode
+  # Floor assertion: the native v2 config (plugins[]/agents/permissions/
+  # mcp.servers) requires opencode >= OPENCODE_MIN_VERSION. Without this gate
+  # an older v1 host silently misreads the migrated config.
   if command -v opencode &>/dev/null; then
-    pass "opencode installed: $(opencode --version 2>/dev/null || echo 'unknown')"
+    OPENCODE_VER=$(opencode --version 2>/dev/null | sed 's/^opencode *//; s/^v//' | tr -d '[:space:]' || true)
+    if [ -z "$OPENCODE_VER" ]; then
+      warn "opencode version could not be determined (need >= $OPENCODE_MIN_VERSION)"
+    elif version_ge "$OPENCODE_VER" "$OPENCODE_MIN_VERSION"; then
+      pass "opencode $OPENCODE_VER >= required $OPENCODE_MIN_VERSION"
+    else
+      fail "opencode $OPENCODE_VER < required $OPENCODE_MIN_VERSION — re-run scripts/03a_opencode.sh to upgrade"
+    fi
+  fi
+  # The .env credential record: written by 03a after minting/reuse
+  if [ -n "${OPENCODE_VIRTUAL_KEY:-}" ]; then
+    pass "OPENCODE_VIRTUAL_KEY recorded in .env"
   else
-    fail "opencode not found — run: curl -fsSL https://opencode.ai/install | bash"
+    warn "OPENCODE_VIRTUAL_KEY not recorded in .env — re-run scripts/03a_opencode.sh to record it"
   fi
 
   echo ""
@@ -566,54 +750,89 @@ if [ "$RUN_OPENCODE" = true ]; then
 
   echo ""
   log_info "B3. Provider configuration"
+  # The check list — single source for both the present and absent paths:
+  # the absent-path fail_n count derives from the array length (+1 perms),
+  # so adding a check here can never drift the skip count.
+  B3_CHECKS=(
+    "LiteLLM provider defined" '.provider.LiteLLM'
+    "LiteLLM baseURL is 127.0.0.1:4000" '.provider.LiteLLM.options.baseURL == "http://127.0.0.1:4000"'
+    "LiteLLM apiKey set" '.provider.LiteLLM.options.apiKey'
+    "LiteLLM apiKey starts with sk-" '(.provider.LiteLLM.options.apiKey | startswith("sk-"))'
+    "LiteLLM has $MODEL_COUNT+ models" ".provider.LiteLLM.models | keys | length >= $MODEL_COUNT"
+    # opencode <= 2.5.x: the slim installer writes plugin entries as OBJECTS
+    # ({package: "oh-my-opencode-slim@X.Y.Z"}). opencode 2.6.4+: plain
+    # STRINGS ("oh-my-opencode-slim") — the version pin moves to the
+    # package.json lockfile the installer writes (the 4d U2 sandbox found
+    # this). Exact match on the bare name OR the pinned form — startswith
+    # alone would accept prefix-colliding impostors (oracle M2). The
+    # installed VERSION is verified by B4's $schema check either way.
+    "oh-my-opencode-slim plugin installed (pinned or lockfile form)" '([.plugins[]? | select((type == "string" and ((. == "oh-my-opencode-slim") or (. | startswith("oh-my-opencode-slim@")))) or (((.package? // "") == "oh-my-opencode-slim") or ((.package? // "") | startswith("oh-my-opencode-slim@"))))] | length) > 0'
+    "explore agent disabled" '.agents.explore.disabled == true'
+    "general agent disabled" '.agents.general.disabled == true'
+    "websearch provider is tinyfish" '.websearch.provider == "tinyfish"'
+    "websearch permission allowed" '.permissions | any(.action == "websearch" and .effect == "allow")'
+  )
   if [ -n "$CONFIG_FILE" ]; then
     CLEAN_CONFIG=$(strip_jsonc "$CONFIG_FILE")
-    SLIM_PIN="oh-my-opencode-slim@$(grep 'SLIM_VERSION=' "$PROJECT_DIR/scripts/03a_opencode.sh" 2>/dev/null | head -1 | sed 's/.*="\([^"]*\)".*/\1/' || true)"
-    check_jq "$CLEAN_CONFIG" \
-      "LiteLLM provider defined" '.provider.LiteLLM' \
-      "LiteLLM baseURL is 127.0.0.1:4000" '.provider.LiteLLM.options.baseURL == "http://127.0.0.1:4000"' \
-      "LiteLLM apiKey set" '.provider.LiteLLM.options.apiKey' \
-      "LiteLLM apiKey starts with sk-" '(.provider.LiteLLM.options.apiKey | startswith("sk-"))'
 
     # Huawei-MaaS direct provider is optional — 03a_opencode.sh omits it when
     # no direct MaaS key is given ("press Enter to skip direct provider").
     # Only validate it when present; otherwise report as skipped.
     # (stdout redirected: this is a presence gate, not a reported check)
     if jqc "$CLEAN_CONFIG" '.provider["Huawei-MaaS"]' >/dev/null; then
-      check_jq "$CLEAN_CONFIG" \
+      check_jq "$CLEAN_CONFIG" "${B3_CHECKS[@]}" \
         "Huawei-MaaS provider defined" '.provider["Huawei-MaaS"]' \
         "Huawei-MaaS has $MODEL_COUNT+ models" ".provider[\"Huawei-MaaS\"].models | keys | length >= $MODEL_COUNT"
     else
+      check_jq "$CLEAN_CONFIG" "${B3_CHECKS[@]}"
       skip "Huawei-MaaS provider defined (direct provider not configured)"
       skip "Huawei-MaaS has $MODEL_COUNT+ models (direct provider not configured)"
     fi
 
-    check_jq "$CLEAN_CONFIG" \
-      "LiteLLM has $MODEL_COUNT+ models" ".provider.LiteLLM.models | keys | length >= $MODEL_COUNT" \
-      "oh-my-opencode-slim plugin (version-pinned)" ".plugin | index(\"$SLIM_PIN\")" \
-      "explore agent disabled" '.agent.explore.disable == true' \
-      "general agent disabled" '.agent.general.disable == true' \
-      "LSP enabled" '.lsp == true'
-
-    PERMS=$(file_perms "$CONFIG_FILE")
-    if [ "$PERMS" = "600" ]; then
-      pass "Config file permissions 600"
-    else
-      warn "Config file permissions $PERMS (expected 600)"
-    fi
+    check_perms_600 "Config file" "$CONFIG_FILE"
   else
-    # Missing config → every B3 check is skipped. Base count is 10; the optional
-    # Huawei-MaaS direct provider adds 2 more when configured (mirrors the
-    # presence gate the checks above use — 03a omits it without a direct key).
-    SKIP_N=10
+    # Absent config: the count derives from the same list — the base pairs
+    # + the optional direct-provider pair when a MaaS key is configured
+    # (mirrors the presence gate above) + the perms check.
+    SKIP_PAIRS=$(( ${#B3_CHECKS[@]} / 2 ))
     if [ -n "${HUAWEI_MAAS_API_KEY:-}" ] && [ "$HUAWEI_MAAS_API_KEY" != "<HUAWEI_MAAS_API_KEY>" ]; then
-      SKIP_N=12
+      SKIP_PAIRS=$((SKIP_PAIRS + 2))
     fi
+    SKIP_N=$((SKIP_PAIRS + 1))
     fail_n "$SKIP_N" "No opencode config file — skipping $SKIP_N config checks"
   fi
 
   echo ""
   log_info "B4. oh-my-opencode-slim preset"
+  # The preset check list — single source for both paths (see B3): the
+  # absent-path count derives from the array length (+3: B4a, B4b, perms).
+  B4_CHECKS=(
+    "LiteLLM-Default preset" '.presets["LiteLLM-Default"]'
+    "Huawei-MaaS-Default direct preset" '.presets["Huawei-MaaS-Default"]'
+    "Default is LiteLLM-Default" '.preset == "LiteLLM-Default"'
+    "Balanced presets removed (with glm-5.1/glm-5.2)" '(.presets["LiteLLM-Balanced"] // null) == null and (.presets["Huawei-MaaS-Balanced"] // null) == null'
+    "Orchestrator model is glm-5.3" '.presets["LiteLLM-Default"].orchestrator.model[0] == "LiteLLM/glm-5.3"'
+    "Orchestrator single-model (no fallback)" '(.presets["LiteLLM-Default"].orchestrator.model | length) == 1'
+    "Oracle model is glm-5.3" '.presets["LiteLLM-Default"].oracle.model[0] == "LiteLLM/glm-5.3"'
+    "Oracle single-model (no fallback)" '(.presets["LiteLLM-Default"].oracle.model | length) == 1'
+    "Council agent model is deepseek" '.presets["LiteLLM-Default"].council.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"'
+    "Librarian model is deepseek" '.presets["LiteLLM-Default"].librarian.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"'
+    "Explorer model is deepseek" '.presets["LiteLLM-Default"].explorer.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"'
+    "Designer model is deepseek" '.presets["LiteLLM-Default"].designer.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"'
+    "Fixer model is deepseek" '.presets["LiteLLM-Default"].fixer.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"'
+    "Observer model is deepseek" '.presets["LiteLLM-Default"].observer.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"'
+    "All agents single-model (no fallback chains)" '([.presets["LiteLLM-Default"][].model | length] | all(. == 1))'
+    "No agents disabled (observer enabled)" '.disabled_agents == []'
+    "Fallback disabled" '.fallback.enabled == false'
+    "Fallback has no chains (v2 format)" '(.fallback.chains // null) == null'
+    "Council presets defined" '.council.presets'
+    "Council has 3 councillors" '(.council.presets.default | keys | length) == 3'
+    "Council alpha is glm-5.3" '.council.presets.default.alpha.model[0] == "LiteLLM/glm-5.3"'
+    "Council beta is glm-5.3" '.council.presets.default.beta.model[0] == "LiteLLM/glm-5.3"'
+    "Council gamma is deepseek" '.council.presets.default.gamma.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"'
+    "Councillors single-model (no fallback chains)" '([.council.presets.default[].model | length] | all(. == 1))'
+    "Huawei-MaaS-Default orchestrator is glm-5.3" '.presets["Huawei-MaaS-Default"].orchestrator.model[0] == "Huawei-MaaS/glm-5.3"'
+  )
   SLIM_CONFIG=""
   if [ -f "$OPENCODE_DIR/oh-my-opencode-slim.json" ]; then
     SLIM_CONFIG="$OPENCODE_DIR/oh-my-opencode-slim.json"
@@ -623,32 +842,7 @@ if [ "$RUN_OPENCODE" = true ]; then
 
   if [ -n "$SLIM_CONFIG" ]; then
     CLEAN_SLIM=$(strip_jsonc "$SLIM_CONFIG")
-    check_jq "$CLEAN_SLIM" \
-      "LiteLLM-Default preset" '.presets["LiteLLM-Default"]' \
-      "Huawei-MaaS-Default direct preset" '.presets["Huawei-MaaS-Default"]' \
-      "Default is LiteLLM-Default" '.preset == "LiteLLM-Default"' \
-      "Balanced presets removed (with glm-5.1/glm-5.2)" '(.presets["LiteLLM-Balanced"] // null) == null and (.presets["Huawei-MaaS-Balanced"] // null) == null' \
-      "Orchestrator model is glm-5.3" '.presets["LiteLLM-Default"].orchestrator.model[0] == "LiteLLM/glm-5.3"' \
-      "Orchestrator single-model (no fallback)" '(.presets["LiteLLM-Default"].orchestrator.model | length) == 1' \
-      "Oracle model is glm-5.3" '.presets["LiteLLM-Default"].oracle.model[0] == "LiteLLM/glm-5.3"' \
-      "Oracle single-model (no fallback)" '(.presets["LiteLLM-Default"].oracle.model | length) == 1' \
-      "Council agent model is deepseek" '.presets["LiteLLM-Default"].council.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"' \
-      "Librarian model is deepseek" '.presets["LiteLLM-Default"].librarian.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"' \
-      "Explorer model is deepseek" '.presets["LiteLLM-Default"].explorer.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"' \
-      "Designer model is deepseek" '.presets["LiteLLM-Default"].designer.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"' \
-      "Fixer model is deepseek" '.presets["LiteLLM-Default"].fixer.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"' \
-      "Observer model is deepseek" '.presets["LiteLLM-Default"].observer.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"' \
-      "All agents single-model (no fallback chains)" '([.presets["LiteLLM-Default"][].model | length] | all(. == 1))' \
-      "No agents disabled (observer enabled)" '.disabled_agents == []' \
-      "Fallback disabled" '.fallback.enabled == false' \
-      "Fallback has no chains (v2 format)" '(.fallback.chains // null) == null' \
-      "Council presets defined" '.council.presets' \
-      "Council has 3 councillors" '(.council.presets.default | keys | length) == 3' \
-      "Council alpha is glm-5.3" '.council.presets.default.alpha.model[0] == "LiteLLM/glm-5.3"' \
-      "Council beta is glm-5.3" '.council.presets.default.beta.model[0] == "LiteLLM/glm-5.3"' \
-      "Council gamma is deepseek" '.council.presets.default.gamma.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"' \
-      "Councillors single-model (no fallback chains)" '([.council.presets.default[].model | length] | all(. == 1))' \
-      "Huawei-MaaS-Default orchestrator is glm-5.3" '.presets["Huawei-MaaS-Default"].orchestrator.model[0] == "Huawei-MaaS/glm-5.3"'
+    check_jq "$CLEAN_SLIM" "${B4_CHECKS[@]}"
 
     # B4a: v3-removed keys must be absent (slim 3.x drops them with a
     # warning at load; a config still carrying them is stale)
@@ -674,16 +868,10 @@ if [ "$RUN_OPENCODE" = true ]; then
       fail "B4b: cannot read presets (corrupt slim config)"
     fi
 
-    PERMS=$(file_perms "$SLIM_CONFIG")
-    if [ "$PERMS" = "600" ]; then
-      pass "Slim config permissions 600"
-    else
-      warn "Slim config permissions $PERMS (expected 600)"
-    fi
+    check_perms_600 "Slim config" "$SLIM_CONFIG"
 
     # M1: Slim plugin version match
-    EXPECTED_SLIM=$(grep 'SLIM_VERSION=' "$PROJECT_DIR/scripts/03a_opencode.sh" 2>/dev/null \
-      | head -1 | sed 's/.*="\([^"]*\)".*/\1/' || true)
+    EXPECTED_SLIM=$(slim_version "$PROJECT_DIR")
     INSTALLED_SLIM=$(printf '%s' "$CLEAN_SLIM" | jq -r '."$schema"' 2>/dev/null \
       | sed 's|.*oh-my-opencode-slim@||;s|/.*||' 2>/dev/null || true)
     if [ -n "$EXPECTED_SLIM" ] && [ -n "$INSTALLED_SLIM" ]; then
@@ -694,17 +882,10 @@ if [ "$RUN_OPENCODE" = true ]; then
         log_dim "  Fix: ./scripts/03a_opencode.sh (reinstalls plugin at v$EXPECTED_SLIM)"
       fi
     fi
-
-    # M2: Background-orchestration env var persisted (slim v3 default
-    # workflow needs it on the opencode v1 host line)
-    if grep -q "OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS" "$HOME/.bashrc" 2>/dev/null; then
-      pass "OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS persisted in ~/.bashrc"
-    else
-      fail "OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS missing from ~/.bashrc"
-      log_dim "  Fix: ./scripts/03a_opencode.sh (ensures the env var)"
-    fi
   else
-    fail_n 29 "No oh-my-opencode-slim config — skipping 29 preset checks"
+    # Absent config: the count derives from the same list — the preset
+    # pairs + B4a + B4b + the perms check.
+    fail_n $(( ${#B4_CHECKS[@]} / 2 + 3 )) "No oh-my-opencode-slim config — skipping $(( ${#B4_CHECKS[@]} / 2 + 3 )) preset checks"
   fi
 
   echo ""
@@ -876,22 +1057,16 @@ if [ "$RUN_OBSERVABILITY" = true ]; then
          "http://127.0.0.1:3000/api/dashboards/uid/oh-my-coding-maas-gateway" 2>/dev/null <<<"user = \"admin:${GRAFANA_ADMIN_PASSWORD:-admin}\"" || true)
        if [ -n "$DASHBOARD_JSON" ]; then
           PANEL_COUNT=$(printf '%s' "$DASHBOARD_JSON" | jq '.dashboard.panels | length' 2>/dev/null || echo "0")
-          if [ "$PANEL_COUNT" = "44" ]; then
-            pass "Grafana dashboard has 44 panels (7 rows + 37 visualization)"
+          if [ "$PANEL_COUNT" = "43" ]; then
+            pass "Grafana dashboard has 43 panels (7 rows + 36 visualization)"
           else
-            fail "Grafana dashboard has $PANEL_COUNT panels (expected 44 = 7 rows + 37 visualization)"
+            fail "Grafana dashboard has $PANEL_COUNT panels (expected 43 = 7 rows + 36 visualization)"
           fi
        else
          skip "Grafana dashboard panel count (API not reachable)"
        fi
     else
       warn "Grafana reachable but dashboard not found — check provisioning"
-    fi
-
-    if command -v python3 >/dev/null 2>&1 && python3 -c "import playwright" >/dev/null 2>&1 && ls "$HOME/.cache/ms-playwright" 2>/dev/null | grep -q chromium; then
-      pass "Visual verification available (run scripts/07_dashboard_shots.sh after dashboard changes)"
-    else
-      skip "Visual verification not installed (optional — see scripts/07_dashboard_shots.sh --help)"
     fi
   else
     fail "Grafana not reachable at :3000"
@@ -903,7 +1078,11 @@ fi
 # ════════════════════════════════════════════════════════════════════════════
 # SECTION D: Codex CLI Configuration Validation
 # ════════════════════════════════════════════════════════════════════════════
-if [ "$RUN_CODEX" = true ]; then
+if [ "$RUN_CODEX" = true ] && ! command -v codex &>/dev/null; then
+  echo ""
+  log_step "D. Codex CLI Configuration"
+  log_dim "codex not installed — section skipped (install via scripts/03b_codex.sh, or pass --skip-codex)"
+elif [ "$RUN_CODEX" = true ]; then
   echo ""
   log_step "D. Codex CLI Configuration"
 
@@ -912,10 +1091,12 @@ if [ "$RUN_CODEX" = true ]; then
 
   echo ""
   log_info "D1. Codex CLI binary"
-  if command -v codex &>/dev/null; then
-    pass "codex installed: $(codex --version 2>/dev/null || echo 'unknown')"
+  check_binary_installed codex
+  # The .env credential record: written by 03b after minting/reuse
+  if [ -n "${CODEX_VIRTUAL_KEY:-}" ]; then
+    pass "CODEX_VIRTUAL_KEY recorded in .env"
   else
-    fail "codex not found — run: npm install -g @openai/codex"
+    warn "CODEX_VIRTUAL_KEY not recorded in .env — re-run scripts/03b_codex.sh to record it"
   fi
 
   echo ""
@@ -928,36 +1109,35 @@ if [ "$RUN_CODEX" = true ]; then
 
   echo ""
   log_info "D3. Provider configuration"
+  # The check list — single source for both paths (see B3). These are TOML
+  # greps (not jq pairs), so the runner is a grep loop; the default-model
+  # check extracts its value and stays custom.
+  D3_CHECKS=(
+    "model provider base_url points to LiteLLM proxy" 'base_url[[:space:]]*=[[:space:]]*"http://127.0.0.1:4000/v1"'
+    "env_key set to LITELLM_CODEX_API_KEY" 'env_key[[:space:]]*=[[:space:]]*"LITELLM_CODEX_API_KEY"'
+    "wire_api set to responses (HTTP SSE)" 'wire_api[[:space:]]*=[[:space:]]*"responses"'
+  )
   if [ -f "$CODEX_CONFIG" ]; then
-    if grep -q 'base_url[[:space:]]*=[[:space:]]*"http://127.0.0.1:4000/v1"' "$CODEX_CONFIG"; then
-      pass "model provider base_url points to LiteLLM proxy"
-    else
-      fail "model provider base_url not pointing to LiteLLM proxy"
-    fi
-    if grep -qE 'env_key[[:space:]]*=[[:space:]]*"LITELLM_CODEX_API_KEY"' "$CODEX_CONFIG"; then
-      pass "env_key set to LITELLM_CODEX_API_KEY"
-    else
-      fail "env_key not set to LITELLM_CODEX_API_KEY"
-    fi
-    if grep -qE 'wire_api[[:space:]]*=[[:space:]]*"responses"' "$CODEX_CONFIG"; then
-      pass "wire_api set to responses (HTTP SSE)"
-    else
-      fail "wire_api not set to responses"
-    fi
+    _d3_i=0
+    while [ "$_d3_i" -lt "${#D3_CHECKS[@]}" ]; do
+      if grep -qE "${D3_CHECKS[$((_d3_i + 1))]}" "$CODEX_CONFIG" 2>/dev/null; then
+        pass "${D3_CHECKS[$_d3_i]}"
+      else
+        fail "${D3_CHECKS[$_d3_i]}"
+      fi
+      _d3_i=$((_d3_i + 2))
+    done
     if grep -qE '^model[[:space:]]*=[[:space:]]*"[^[:space:]]+"' "$CODEX_CONFIG"; then
       CODEX_MODEL=$(sed -n 's/^model[[:space:]]*=[[:space:]]*"\([^"]*\).*/\1/p' "$CODEX_CONFIG" 2>/dev/null || true)
       pass "default model set: $CODEX_MODEL"
     else
       fail "default model not set"
     fi
-    PERMS=$(file_perms "$CODEX_CONFIG")
-    if [ "$PERMS" = "600" ]; then
-      pass "Config file permissions 600"
-    else
-      warn "Config file permissions $PERMS (expected 600)"
-    fi
+    check_perms_600 "Config file" "$CODEX_CONFIG"
   else
-    fail_n 5 "No Codex config file — skipping 5 provider checks"
+    # Absent config: the count derives from the same list — the grep pairs
+    # + the model check + the perms check.
+    fail_n $(( ${#D3_CHECKS[@]} / 2 + 2 )) "No Codex config file — skipping $(( ${#D3_CHECKS[@]} / 2 + 2 )) provider checks"
   fi
 
   echo ""
@@ -993,7 +1173,11 @@ fi
 # ════════════════════════════════════════════════════════════════════════════
 # SECTION E: Claude Code CLI Configuration Validation
 # ════════════════════════════════════════════════════════════════════════════
-if [ "$RUN_CLAUDE_CODE" = true ]; then
+if [ "$RUN_CLAUDE_CODE" = true ] && ! command -v claude &>/dev/null; then
+  echo ""
+  log_step "E. Claude Code CLI Configuration"
+  log_dim "claude not installed — section skipped (install via scripts/03c_claude_code.sh, or pass --skip-claude-code)"
+elif [ "$RUN_CLAUDE_CODE" = true ]; then
   echo ""
   log_step "E. Claude Code CLI Configuration"
 
@@ -1002,10 +1186,12 @@ if [ "$RUN_CLAUDE_CODE" = true ]; then
 
   echo ""
   log_info "E1. Claude Code CLI binary"
-  if command -v claude &>/dev/null; then
-    pass "claude installed: $(claude --version 2>/dev/null || echo 'unknown')"
+  check_binary_installed claude
+  # The .env credential record: written by 03c after minting/reuse
+  if [ -n "${CLAUDE_CODE_VIRTUAL_KEY:-}" ]; then
+    pass "CLAUDE_CODE_VIRTUAL_KEY recorded in .env"
   else
-    fail "claude not found — run: npm install -g @anthropic-ai/claude-code"
+    warn "CLAUDE_CODE_VIRTUAL_KEY not recorded in .env — re-run scripts/03c_claude_code.sh to record it"
   fi
 
   echo ""
@@ -1018,61 +1204,22 @@ if [ "$RUN_CLAUDE_CODE" = true ]; then
 
   echo ""
   log_info "E3. Provider configuration"
+  # The check list — single source for both paths (see B3).
+  E3_CHECKS=(
+    "ANTHROPIC_BASE_URL points to LiteLLM proxy" '.env.ANTHROPIC_BASE_URL == "http://127.0.0.1:4000"'
+    "ANTHROPIC_AUTH_TOKEN set (starts with sk-)" '((.env.ANTHROPIC_AUTH_TOKEN // .env.ANTHROPIC_API_KEY // "") | startswith("sk-"))'
+    "default model set (claude-*)" '(.env.ANTHROPIC_MODEL // "" | startswith("claude-"))'
+    "modelOverrides recognizes both gateway model IDs" '(([.modelOverrides[]?] | index("claude-glm-5.3")) != null) and (([.modelOverrides[]?] | index("claude-deepseek-v4.1-flash-1017")) != null)'
+    "modelPicker lists both gateway models" '(([.modelPicker.options[]?.model] | index("claude-glm-5.3")) != null) and (([.modelPicker.options[]?.model] | index("claude-deepseek-v4.1-flash-1017")) != null)'
+    "alias env vars route opus/sonnet/haiku to gateway models" '(.env.ANTHROPIC_DEFAULT_OPUS_MODEL == "claude-glm-5.3") and (.env.ANTHROPIC_DEFAULT_SONNET_MODEL == "claude-glm-5.3") and (.env.ANTHROPIC_DEFAULT_HAIKU_MODEL == "claude-deepseek-v4.1-flash-1017")'
+    "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1 (picker lists gateway models)" '.env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY == "1"'
+  )
   if [ -f "$CLAUDE_SETTINGS" ]; then
-    CLAUDE_BASE_URL=$(jq -r '.env.ANTHROPIC_BASE_URL // empty' "$CLAUDE_SETTINGS" 2>/dev/null || true)
-    if [ "$CLAUDE_BASE_URL" = "http://127.0.0.1:4000" ]; then
-      pass "ANTHROPIC_BASE_URL points to LiteLLM proxy"
-    else
-      fail "ANTHROPIC_BASE_URL not pointing to LiteLLM proxy (got: $CLAUDE_BASE_URL)"
-    fi
-    CLAUDE_VK=$(jq -r '.env.ANTHROPIC_API_KEY // empty' "$CLAUDE_SETTINGS" 2>/dev/null || true)
-    if [[ "$CLAUDE_VK" == sk-* ]]; then
-      pass "ANTHROPIC_API_KEY set (starts with sk-)"
-    else
-      fail "ANTHROPIC_API_KEY not set or invalid"
-    fi
-    CLAUDE_MODEL=$(jq -r '.env.ANTHROPIC_MODEL // empty' "$CLAUDE_SETTINGS" 2>/dev/null || true)
-    if [ -n "$CLAUDE_MODEL" ]; then
-      if [[ "$CLAUDE_MODEL" == claude-* ]]; then
-        pass "default model set: $CLAUDE_MODEL"
-      else
-        warn "default model '$CLAUDE_MODEL' doesn't start with 'claude-' — may not route correctly"
-      fi
-    else
-      fail "default model not set"
-    fi
-    if jq -e '([.modelOverrides[]?] | index("claude-glm-5.3") != null) and ([.modelOverrides[]?] | index("claude-deepseek-v4.1-flash-1017") != null)' "$CLAUDE_SETTINGS" >/dev/null 2>&1; then
-      pass "modelOverrides recognizes both gateway model IDs"
-    else
-      fail "modelOverrides missing gateway model IDs (re-run scripts/03c_claude_code.sh)"
-    fi
-    if jq -e '([.modelPicker.options[]?.model] | index("claude-glm-5.3") != null) and ([.modelPicker.options[]?.model] | index("claude-deepseek-v4.1-flash-1017") != null)' "$CLAUDE_SETTINGS" >/dev/null 2>&1; then
-      pass "modelPicker lists both gateway models"
-    else
-      fail "modelPicker missing gateway model rows (re-run scripts/03c_claude_code.sh)"
-    fi
-    CLAUDE_ALIAS_OPUS=$(jq -r '.env.ANTHROPIC_DEFAULT_OPUS_MODEL // empty' "$CLAUDE_SETTINGS" 2>/dev/null || true)
-    CLAUDE_ALIAS_SONNET=$(jq -r '.env.ANTHROPIC_DEFAULT_SONNET_MODEL // empty' "$CLAUDE_SETTINGS" 2>/dev/null || true)
-    CLAUDE_ALIAS_HAIKU=$(jq -r '.env.ANTHROPIC_DEFAULT_HAIKU_MODEL // empty' "$CLAUDE_SETTINGS" 2>/dev/null || true)
-    if [ "$CLAUDE_ALIAS_OPUS" = "claude-glm-5.3" ] && [ "$CLAUDE_ALIAS_SONNET" = "claude-glm-5.3" ] && [ "$CLAUDE_ALIAS_HAIKU" = "claude-deepseek-v4.1-flash-1017" ]; then
-      pass "alias env vars route opus/sonnet/haiku to gateway models"
-    else
-      fail "alias env vars (OPUS/SONNET/HAIKU) not set to gateway models (re-run scripts/03c_claude_code.sh)"
-    fi
-    CLAUDE_DISCOVERY=$(jq -r '.env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY // empty' "$CLAUDE_SETTINGS" 2>/dev/null || true)
-    if [ "$CLAUDE_DISCOVERY" = "1" ]; then
-      pass "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1 (picker lists gateway models)"
-    else
-      fail "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY not enabled (re-run scripts/03c_claude_code.sh)"
-    fi
-    PERMS=$(file_perms "$CLAUDE_SETTINGS")
-    if [ "$PERMS" = "600" ]; then
-      pass "Config file permissions 600"
-    else
-      warn "Config file permissions $PERMS (expected 600)"
-    fi
+    check_jq "$(cat "$CLAUDE_SETTINGS")" "${E3_CHECKS[@]}"
+    check_perms_600 "Config file" "$CLAUDE_SETTINGS"
+    CLAUDE_VK=$(jq -r '.env.ANTHROPIC_AUTH_TOKEN // .env.ANTHROPIC_API_KEY // empty' "$CLAUDE_SETTINGS" 2>/dev/null || true)
   else
-    fail_n 8 "No Claude Code config — skipping 8 provider checks"
+    fail_n $(( ${#E3_CHECKS[@]} / 2 + 1 )) "No Claude Code config — skipping $(( ${#E3_CHECKS[@]} / 2 + 1 )) provider checks"
     CLAUDE_VK=""
   fi
 
@@ -1103,7 +1250,11 @@ fi
 # ════════════════════════════════════════════════════════════════════════════
 # SECTION F: Pi Agent Configuration Validation
 # ════════════════════════════════════════════════════════════════════════════
-if [ "$RUN_PI" = true ]; then
+if [ "$RUN_PI" = true ] && ! command -v pi &>/dev/null; then
+  echo ""
+  log_step "F. Pi Agent Configuration"
+  log_dim "pi not installed — section skipped (install via scripts/03d_pi.sh, or pass --skip-pi)"
+elif [ "$RUN_PI" = true ]; then
   echo ""
   log_step "F. Pi Agent Configuration"
 
@@ -1112,10 +1263,12 @@ if [ "$RUN_PI" = true ]; then
 
   echo ""
   log_info "F1. Pi binary"
-  if command -v pi &>/dev/null; then
-    pass "pi installed: $(pi --version 2>/dev/null || echo 'unknown')"
+  check_binary_installed pi
+  # The .env credential record: written by 03d after minting/reuse
+  if [ -n "${PI_VIRTUAL_KEY:-}" ]; then
+    pass "PI_VIRTUAL_KEY recorded in .env"
   else
-    fail "pi not found — run: ./scripts/03d_pi.sh or curl -fsSL https://pi.dev/install.sh | sh"
+    warn "PI_VIRTUAL_KEY not recorded in .env — re-run scripts/03d_pi.sh to record it"
   fi
 
   echo ""
@@ -1127,46 +1280,87 @@ if [ "$RUN_PI" = true ]; then
     else
       fail "Config is not valid JSON"
     fi
-    PERMS=$(file_perms "$PI_CONFIG")
-    if [ "$PERMS" = "600" ]; then
-      pass "Config file permissions 600"
-    else
-      warn "Config file permissions $PERMS (expected 600)"
-    fi
+    check_perms_600 "Config file" "$PI_CONFIG"
   else
     fail "models.json not found in $PI_DIR"
   fi
 
   echo ""
   log_info "F3. Provider configuration"
+  # The check list — single source for both paths (see B3).
+  F3_CHECKS=(
+    "providers.LiteLLM.baseUrl points to LiteLLM proxy" '.providers.LiteLLM.baseUrl == "http://127.0.0.1:4000/v1"'
+    "providers.LiteLLM.apiKey set (starts with sk-)" '(.providers.LiteLLM.apiKey // "" | startswith("sk-"))'
+    "providers.LiteLLM.api equals openai-completions" '.providers.LiteLLM.api == "openai-completions"'
+    "providers.LiteLLM.models covers the catalog" ".providers.LiteLLM.models | length >= $MODEL_COUNT"
+  )
   if [ -f "$PI_CONFIG" ] && jq -e . "$PI_CONFIG" >/dev/null 2>&1; then
-    PI_BASE_URL=$(jq -r '.providers.LiteLLM.baseUrl // empty' "$PI_CONFIG" 2>/dev/null || true)
-    if [ "$PI_BASE_URL" = "http://127.0.0.1:4000/v1" ]; then
-      pass "providers.LiteLLM.baseUrl points to LiteLLM proxy"
-    else
-      fail "providers.LiteLLM.baseUrl not pointing to LiteLLM proxy (got: $PI_BASE_URL)"
-    fi
+    check_jq "$(cat "$PI_CONFIG")" "${F3_CHECKS[@]}"
     PI_API_KEY=$(jq -r '.providers.LiteLLM.apiKey // empty' "$PI_CONFIG" 2>/dev/null || true)
-    if [[ "$PI_API_KEY" == sk-* ]]; then
-      pass "providers.LiteLLM.apiKey set (starts with sk-)"
-    else
-      fail "providers.LiteLLM.apiKey not set or invalid"
+
+    # Per-model capability declarations (generated by 03d from the catalog —
+    # a stale models.json passes the wiring checks but lies about what the
+    # models can do; input from VISION_MODELS, reasoning from REASONING_MODELS)
+    for model_entry in "${MODELS[@]}"; do
+      IFS=':' read -r pi_model _ <<< "$model_entry"
+      pi_expected_input='["text"]'
+      for v in "${VISION_MODELS[@]}"; do [ "$v" = "$pi_model" ] && pi_expected_input='["text", "image"]' && break; done
+      if jq -e --arg m "$pi_model" --argjson exp "$pi_expected_input" \
+          '.providers.LiteLLM.models[] | select(.id == $m) | (.input == $exp)' "$PI_CONFIG" >/dev/null 2>&1; then
+        pass "pi $pi_model: input $pi_expected_input (matches catalog)"
+      else
+        fail "pi $pi_model: input declaration wrong (expected $pi_expected_input) — re-run scripts/03d_pi.sh"
+      fi
+      pi_expected_reasoning=false
+      for r in "${REASONING_MODELS[@]}"; do [ "$r" = "$pi_model" ] && pi_expected_reasoning=true && break; done
+      if jq -e --arg m "$pi_model" --argjson exp "$pi_expected_reasoning" \
+          '.providers.LiteLLM.models[] | select(.id == $m) | (.reasoning == $exp)' "$PI_CONFIG" >/dev/null 2>&1; then
+        pass "pi $pi_model: reasoning $pi_expected_reasoning (matches catalog)"
+      else
+        fail "pi $pi_model: reasoning declaration wrong (expected $pi_expected_reasoning) — re-run scripts/03d_pi.sh"
+      fi
+      if jq -e --arg m "$pi_model" \
+          '.providers.LiteLLM.models[] | select(.id == $m) | (((.cost.input? // 0) > 0) and ((.cost.output? // 0) > 0) and ((.cost.cacheWrite? // 1) == 0))' "$PI_CONFIG" >/dev/null 2>&1; then
+        pass "pi $pi_model: cost block present (USD/M tokens, cacheWrite 0)"
+      else
+        fail "pi $pi_model: cost block missing or wrong — re-run scripts/03d_pi.sh"
+      fi
+    done
+  else
+    # Absent config: the count derives from the same list — the provider
+    # pairs + the per-model declaration checks (3 per model, from the
+    # catalog) that also cannot run without models.json. The settings
+    # checks (F3b) still run — they need only settings.json.
+    fail_n $(( ${#F3_CHECKS[@]} / 2 + 3 * MODEL_COUNT )) "No Pi config file — skipping $(( ${#F3_CHECKS[@]} / 2 + 3 * MODEL_COUNT )) provider + declaration checks"
+    PI_API_KEY=""
+  fi
+
+  # settings.json: the deployment-correctness keys (03d writes them; pi's
+  # medium thinking default 400s every glm request on MaaS)
+  echo ""
+  log_info "F3b. pi settings.json"
+  PI_SETTINGS="$PI_DIR/settings.json"
+  if [ -f "$PI_SETTINGS" ]; then
+    PI_DEF_MODEL=$(jq -r '.defaultModel // empty' "$PI_SETTINGS" 2>/dev/null || true)
+    PI_DEF_MODEL_OK=false
+    if [ -n "$PI_DEF_MODEL" ]; then
+      for model_entry in "${MODELS[@]}"; do
+        [ "${model_entry%%:*}" = "$PI_DEF_MODEL" ] && PI_DEF_MODEL_OK=true && break
+      done
     fi
-    PI_API=$(jq -r '.providers.LiteLLM.api // empty' "$PI_CONFIG" 2>/dev/null || true)
-    if [ "$PI_API" = "openai-completions" ]; then
-      pass "providers.LiteLLM.api equals openai-completions"
+    if [ "$PI_DEF_MODEL_OK" = true ]; then
+      pass "pi settings defaultModel is a catalog model ($PI_DEF_MODEL)"
     else
-      fail "providers.LiteLLM.api not set to openai-completions (got: $PI_API)"
+      fail "pi settings defaultModel '$PI_DEF_MODEL' is not a catalog model — re-run scripts/03d_pi.sh"
     fi
-    PI_MODEL_COUNT=$(jq -r '.providers.LiteLLM.models | length' "$PI_CONFIG" 2>/dev/null || echo "0")
-    if [ "$PI_MODEL_COUNT" -ge "$MODEL_COUNT" ]; then
-      pass "providers.LiteLLM.models has $PI_MODEL_COUNT models (>= $MODEL_COUNT)"
+    PI_THINK=$(jq -r '.defaultThinkingLevel // empty' "$PI_SETTINGS" 2>/dev/null || true)
+    if [ "$PI_THINK" = "high" ]; then
+      pass "pi settings defaultThinkingLevel high (MaaS rejects pi's medium default)"
     else
-      fail "providers.LiteLLM.models has only $PI_MODEL_COUNT models (expected >= $MODEL_COUNT)"
+      fail "pi settings defaultThinkingLevel '$PI_THINK' (expected high) — re-run scripts/03d_pi.sh"
     fi
   else
-    fail_n 4 "No Pi config file — skipping 4 provider checks"
-    PI_API_KEY=""
+    warn "pi settings.json not found — re-run scripts/03d_pi.sh"
   fi
 
   echo ""
@@ -1196,8 +1390,24 @@ fi
 # SECTION G: Cross-tool Key Isolation
 # ════════════════════════════════════════════════════════════════════════════
 # G reads every coding tool's config, so it is in scope only when at least one
-# tool section is enabled — it does not run under --litellm-only.
+# tool section is enabled — it does not run under --litellm-only. With the
+# auto-skip semantics, an enabled-but-absent tool skips its section; G also
+# requires at least one ENABLED tool to be INSTALLED (otherwise every check
+# would pass vacuously over zero keys).
+G_TOOLS_INSTALLED=0
+{ [ "$RUN_OPENCODE" = true ]    && command -v opencode &>/dev/null && G_TOOLS_INSTALLED=$((G_TOOLS_INSTALLED + 1)); } || true
+{ [ "$RUN_CODEX" = true ]       && command -v codex &>/dev/null    && G_TOOLS_INSTALLED=$((G_TOOLS_INSTALLED + 1)); } || true
+{ [ "$RUN_CLAUDE_CODE" = true ] && command -v claude &>/dev/null   && G_TOOLS_INSTALLED=$((G_TOOLS_INSTALLED + 1)); } || true
+{ [ "$RUN_PI" = true ]          && command -v pi &>/dev/null       && G_TOOLS_INSTALLED=$((G_TOOLS_INSTALLED + 1)); } || true
+G_SECTIONS_ENABLED=false
 if [ "$RUN_OPENCODE" = true ] || [ "$RUN_CODEX" = true ] || [ "$RUN_CLAUDE_CODE" = true ] || [ "$RUN_PI" = true ]; then
+  G_SECTIONS_ENABLED=true
+fi
+if [ "$G_SECTIONS_ENABLED" = false ]; then
+  skip "G. Cross-tool key isolation (no coding-tool sections enabled)"
+elif [ "$G_TOOLS_INSTALLED" -eq 0 ]; then
+  skip "G. Cross-tool key isolation (no coding tools installed)"
+else
   log_step "G. Cross-tool key isolation"
 
   echo ""
@@ -1217,7 +1427,7 @@ if [ "$RUN_OPENCODE" = true ] || [ "$RUN_CODEX" = true ] || [ "$RUN_CLAUDE_CODE"
     [ -n "$CODEX_KEY" ] && VK_TOOLS["$CODEX_KEY"]="${VK_TOOLS[$CODEX_KEY]:-}codex,"
   fi
   if [ -f "$HOME/.claude/settings.json" ]; then
-    CLAUDE_KEY=$(jq -r '.env.ANTHROPIC_API_KEY // empty' "$HOME/.claude/settings.json" 2>/dev/null || true)
+    CLAUDE_KEY=$(jq -r '.env.ANTHROPIC_AUTH_TOKEN // .env.ANTHROPIC_API_KEY // empty' "$HOME/.claude/settings.json" 2>/dev/null || true)
     [ -n "$CLAUDE_KEY" ] && VK_TOOLS["$CLAUDE_KEY"]="${VK_TOOLS[$CLAUDE_KEY]:-}claude,"
   fi
   if [ -f "$HOME/.pi/agent/models.json" ]; then
@@ -1267,9 +1477,48 @@ CURLCFG
     skip "Virtual key alias check (LITELLM_MASTER_KEY not set)"
   fi
 
+  # ── G3: .env credential-record consistency ──
+  # The .env record must match what the tool actually uses; a mismatch
+  # means a re-mint happened without re-recording (or a manual edit).
   echo ""
-else
-  skip "G. Cross-tool key isolation (no coding-tool sections enabled)"
+  log_info "G3. .env credential-record consistency"
+  COMPARED=0
+  MISMATCHED=0
+  if [ -n "${OPENCODE_VIRTUAL_KEY:-}" ] && [ -n "$OC_KEY" ]; then
+    COMPARED=$((COMPARED + 1))
+    if [ "$OPENCODE_VIRTUAL_KEY" != "$OC_KEY" ]; then
+      fail "opencode: .env key ≠ tool config key — re-run scripts/03a_opencode.sh"
+      MISMATCHED=$((MISMATCHED + 1))
+    fi
+  fi
+  if [ -n "${CODEX_VIRTUAL_KEY:-}" ] && [ -n "$CODEX_KEY" ]; then
+    COMPARED=$((COMPARED + 1))
+    if [ "$CODEX_VIRTUAL_KEY" != "$CODEX_KEY" ]; then
+      fail "codex: .env key ≠ tool config key — re-run scripts/03b_codex.sh"
+      MISMATCHED=$((MISMATCHED + 1))
+    fi
+  fi
+  if [ -n "${CLAUDE_CODE_VIRTUAL_KEY:-}" ] && [ -n "$CLAUDE_KEY" ]; then
+    COMPARED=$((COMPARED + 1))
+    if [ "$CLAUDE_CODE_VIRTUAL_KEY" != "$CLAUDE_KEY" ]; then
+      fail "claude: .env key ≠ tool config key — re-run scripts/03c_claude_code.sh"
+      MISMATCHED=$((MISMATCHED + 1))
+    fi
+  fi
+  if [ -n "${PI_VIRTUAL_KEY:-}" ] && [ -n "$PI_VKEY" ]; then
+    COMPARED=$((COMPARED + 1))
+    if [ "$PI_VIRTUAL_KEY" != "$PI_VKEY" ]; then
+      fail "pi: .env key ≠ tool config key — re-run scripts/03d_pi.sh"
+      MISMATCHED=$((MISMATCHED + 1))
+    fi
+  fi
+  if [ "$COMPARED" -gt 0 ] && [ "$MISMATCHED" -eq 0 ]; then
+    pass "All .env virtual key records match their tool configs ($COMPARED compared)"
+  elif [ "$COMPARED" -eq 0 ]; then
+    skip "No .env virtual key records to compare (re-run the 03x scripts to record)"
+  fi
+
+  echo ""
 fi
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -1296,7 +1545,7 @@ if [ "$RUN_BUNDLES" = true ]; then
     H_NODE=""
     H_NODE_FROM_REG=false
     if [ -f "$HOME/.config/opencode/opencode.json" ]; then
-      H_NODE=$(strip_jsonc "$HOME/.config/opencode/opencode.json" 2>/dev/null | jq -r '(.mcp.drawio.command[0] // .mcp.rea.command[0] // empty) | select(endswith("/node"))' 2>/dev/null || true)
+      H_NODE=$(strip_jsonc "$HOME/.config/opencode/opencode.json" 2>/dev/null | jq -r '(.mcp.servers.drawio.command[0] // .mcp.servers.rea.command[0] // empty) | select(endswith("/node"))' 2>/dev/null || true)
     fi
     if [ -z "$H_NODE" ] && [ -f "$HOME/.codex/config.toml" ]; then
       H_NODE=$(grep -oE 'command[[:space:]]*=[[:space:]]*"[^"]*/node"' "$HOME/.codex/config.toml" 2>/dev/null | sed 's/.*"\(.*\)"/\1/' | head -1 || true)
@@ -1341,7 +1590,9 @@ if [ "$RUN_BUNDLES" = true ]; then
       if "mcp_verify_$tool" rea 2>/dev/null; then REA_PRESENT=true; fi
     done
     if [ "$REA_PRESENT" = false ]; then
-      warn "REA bundle not installed (optional bundle)"
+      # Lean-all default: absent bundles are the normal state — a note, not
+      # a warning (matching H4's companion-skill pattern).
+      pass "REA bundle not installed (optional — install via 04_skills_mcps.sh)"
     else
       if command -v rea &>/dev/null; then
         REA_V=$(rea --version 2>/dev/null | sed 's/^v//' | tr -d '[:space:]' || true)
@@ -1354,25 +1605,28 @@ if [ "$RUN_BUNDLES" = true ]; then
         fail "REA bundle registration present but 'rea' binary not found"
       fi
       for tool in $H_TOOLS; do
+        # Bundles are per-tool optional (user directive 2026-12-15): a tool
+        # with no registration is a deliberate lean install, not a failure.
+        # A registered tool must carry the skill (bundle consistency).
         if "mcp_verify_$tool" rea 2>/dev/null; then
           pass "REA MCP registered ($tool)"
+          # REA installs its skill per-client only for claude; opencode/codex/pi
+          # read the shared cross-agent dir (~/.agents/skills). Either counts —
+          # except claude, which does not read the shared dir.
+          REA_SKILL_DIR=$(bundle_dest_dir "$tool" reverse-engineer-anything 2>/dev/null || true)
+          H_REA_SKILL_OK=false
+          [ -n "$REA_SKILL_DIR" ] && [ -f "$REA_SKILL_DIR/SKILL.md" ] && H_REA_SKILL_OK=true
+          if [ "$H_REA_SKILL_OK" = false ] && [ "$tool" != "claude" ] &&
+             [ -f "$HOME/.agents/skills/reverse-engineer-anything/SKILL.md" ]; then
+            H_REA_SKILL_OK=true
+          fi
+          if [ "$H_REA_SKILL_OK" = true ]; then
+            pass "REA skill present ($tool)"
+          else
+            fail "REA MCP registered but skill missing ($tool) — reinstall via 04_skills_mcps.sh"
+          fi
         else
-          fail "REA MCP not registered ($tool)"
-        fi
-        # REA installs its skill per-client only for claude; opencode/codex/pi
-        # read the shared cross-agent dir (~/.agents/skills). Either counts —
-        # except claude, which does not read the shared dir.
-        REA_SKILL_DIR=$(bundle_dest_dir "$tool" reverse-engineer-anything 2>/dev/null || true)
-        H_REA_SKILL_OK=false
-        [ -n "$REA_SKILL_DIR" ] && [ -f "$REA_SKILL_DIR/SKILL.md" ] && H_REA_SKILL_OK=true
-        if [ "$H_REA_SKILL_OK" = false ] && [ "$tool" != "claude" ] &&
-           [ -f "$HOME/.agents/skills/reverse-engineer-anything/SKILL.md" ]; then
-          H_REA_SKILL_OK=true
-        fi
-        if [ "$H_REA_SKILL_OK" = true ]; then
-          pass "REA skill present ($tool)"
-        else
-          fail "REA skill missing ($tool)"
+          pass "REA MCP not registered ($tool) (optional per-tool — install via 04_skills_mcps.sh)"
         fi
       done
     fi
@@ -1385,52 +1639,46 @@ if [ "$RUN_BUNDLES" = true ]; then
       if "mcp_verify_$tool" drawio 2>/dev/null; then DRAWIO_PRESENT=true; fi
     done
     if [ "$DRAWIO_PRESENT" = false ]; then
-      warn "drawio bundle not installed (optional bundle)"
+      pass "drawio bundle not installed (optional — install via 04_skills_mcps.sh)"
     else
       for tool in $H_TOOLS; do
+        # Per-tool optional (user directive 2026-12-15): unregistered = lean.
         if "mcp_verify_$tool" drawio 2>/dev/null; then
           pass "drawio MCP registered ($tool)"
+          DRAWIO_SKILL_DIR=$(bundle_dest_dir "$tool" drawio 2>/dev/null || true)
+          if [ -n "$DRAWIO_SKILL_DIR" ] && [ -f "$DRAWIO_SKILL_DIR/SKILL.md" ]; then
+            pass "drawio skill SKILL.md present ($tool)"
+          else
+            fail "drawio skill SKILL.md missing ($tool)"
+          fi
+          if [ -n "$DRAWIO_SKILL_DIR" ] && [ -f "$DRAWIO_SKILL_DIR/scripts/find-shapes.js" ]; then
+            pass "drawio skill find-shapes.js present ($tool)"
+          else
+            fail "drawio skill find-shapes.js missing ($tool)"
+          fi
         else
-          fail "drawio MCP not registered ($tool)"
-        fi
-        DRAWIO_SKILL_DIR=$(bundle_dest_dir "$tool" drawio 2>/dev/null || true)
-        if [ -n "$DRAWIO_SKILL_DIR" ] && [ -f "$DRAWIO_SKILL_DIR/SKILL.md" ]; then
-          pass "drawio skill SKILL.md present ($tool)"
-        else
-          fail "drawio skill SKILL.md missing ($tool)"
-        fi
-        if [ -n "$DRAWIO_SKILL_DIR" ] && [ -f "$DRAWIO_SKILL_DIR/scripts/find-shapes.js" ]; then
-          pass "drawio skill find-shapes.js present ($tool)"
-        else
-          fail "drawio skill find-shapes.js missing ($tool)"
+          pass "drawio MCP not registered ($tool) (optional per-tool — install via 04_skills_mcps.sh)"
         fi
       done
     fi
 
     # ── H4. Companion skill presence per tool ──
-    # Absent from ALL in-scope tools = deliberate decline (--no-skill) → warn.
-    # Present in some but missing in others = partial install → fail.
+    # Per-tool optional (user directive 2026-12-15): each tool's presence
+    # or absence is a deliberate choice made via 04_skills_mcps.sh.
     echo ""
     log_info "H4. Companion skill presence"
-    H_SKILL_PRESENT_COUNT=0
-    for tool in $H_TOOLS; do
-      if "skill_exists_$tool" 2>/dev/null; then
-        H_SKILL_PRESENT_COUNT=$((H_SKILL_PRESENT_COUNT + 1))
-      fi
-    done
     for tool in $H_TOOLS; do
       if "skill_exists_$tool" 2>/dev/null; then
         pass "Companion skill present ($tool)"
-      elif [ "$H_SKILL_PRESENT_COUNT" -eq 0 ]; then
-        warn "Companion skill not installed (optional — install via 04_skills_mcps.sh)"
       else
-        fail "Companion skill missing ($tool) — install via 04_skills_mcps.sh"
+        pass "Companion skill not installed ($tool) (optional per-tool — install via 04_skills_mcps.sh)"
       fi
     done
 
     # ── H5. Config permissions (600) for registration-bearing configs ──
     echo ""
     log_info "H5. MCP config permissions"
+    # Kept inline (not check_perms_600): output appends a ": ~/path" suffix per file.
     for f in "$HOME/.config/opencode/opencode.json" "$HOME/.codex/config.toml" "$HOME/.claude.json" "$HOME/.pi/agent/mcp.json"; do
       [ -f "$f" ] || continue
       PERMS=$(file_perms "$f")
@@ -1489,7 +1737,7 @@ if [ "$RUN_BUNDLES" = true ]; then
       else
         H_ENG=$(printf '%s' "$H_DOC" | jq -r 'tostring' 2>/dev/null | grep -oiE '(ghidra|ida|jadx|kuna|missing_analysis_engine)' || true)
         if [ -n "$H_ENG" ]; then
-          warn "rea doctor: optional analysis engines not installed (normal — bring your own)"
+          pass "rea doctor: optional analysis engines not installed (normal — bring your own)"
         else
           pass "rea doctor: no missing optional engines reported"
         fi
@@ -1505,14 +1753,18 @@ if [ "$RUN_BUNDLES" = true ]; then
           esac
           H_STATE=$(printf '%s' "$H_DOC" | jq -r --arg c "$H_CID" \
             '[.identity.registrations[]? | select(.client == $c)][0].state // "absent"' 2>/dev/null)
-          if [ "$H_STATE" != "aligned" ]; then
+          # "absent"/"missing" = the tool carries no REA registration
+          # (per-tool optional, user directive 2026-12-15) — not a
+          # misalignment. Any other non-aligned state (stale, broken) fails.
+          if [ "$H_STATE" != "aligned" ] && [ "$H_STATE" != "absent" ] &&
+             [ "$H_STATE" != "missing" ]; then
             H_BAD="$H_BAD $H_CID($H_STATE)"
           fi
         done
         if [ -n "$H_BAD" ]; then
           fail "rea doctor: registration not aligned:$H_BAD"
         else
-          pass "rea doctor: registrations aligned for installed tools"
+          pass "rea doctor: registrations aligned for managed tools"
         fi
       fi
     else

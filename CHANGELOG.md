@@ -5,6 +5,405 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - 2026-12-18
+
+### Stage 4 — Scripts end-to-end (the usage-case matrix)
+
+All four phases gated and approved; dossiers in `docs/review/stage-4/`.
+Each phase passed a fresh-oracle quality pass; 4b additionally passed
+a three-seat council review.
+
+- **4a helpers**: the versions-manifest fold-in (SLIM_VERSION →
+  versions.sh; slim_version() a one-liner; update.sh's sed + commit
+  targets moved); run_with_spinner's predictable-path mktemp fallback
+  dropped; `local attempt`; bundle_is_current's dest→src reverse
+  check (deleted-upstream files no longer hide); the glm effort
+  comment synced to the council-verified mapping; sourced-by lists
+  corrected.
+- **4b numbered scripts** (with the user adjustments): **07
+  dashboard_shots + grafana_shots.py removed** (dashboard validation
+  is done by the user in Grafana); **06_backup removed** (the DB is
+  reproducible state — keys re-mint via 03x, spend history 30d-bounded;
+  docs gain the manual pg_dump one-liner); **the .env credential
+  record** — one organized file holding every login and secret, the
+  four per-tool virtual keys recorded by 03a–03d via update_env_var,
+  .env-first reuse chain, 01 preserves them, 05 gains record +
+  G3-consistency checks; **04 --remove** (per-tool, per-bundle
+  uninstall; --purge for the npm globals; [none]-default menu);
+  05 hardening — block-scoped deployment_block replaces the grep -A 20
+  distance checks, the claude-* passthrough drift checks (guards the
+  ~5× prompt-caching win), pi declaration asserts, absent bundles
+  pass-with-note, absent-tool sections auto-skip, CHECKS-array-derived
+  counts; 03a --selftest (7 fixtures for the migration/merge jq);
+  file_perms promoted to common.sh; the council round's fixes
+  (post-unregister verification, ON_ERROR_STOP in the restore docs,
+  the sk- format check on --virtual-key, the same-state count
+  reconciliation 169→185 = +17−1).
+- **4c orchestration**: bootstrap's Claude-key summary fixed (dead
+  since 3c's AUTH_TOKEN move); **update.sh --no-commit** (the fold-in:
+  apply updates, leave the pin changes for review); uninstall
+  --bundles gains the shared-dir belt-and-braces; opencode session
+  data prompted on uninstall (kept by default — the other three tools
+  always preserved theirs); the --yes gates fixed (SKIP_CONFIRM, not
+  AUTO_YES — the removal prompts never fired standalone); SKILL.md
+  synced (single-key wording, the renamed .env section, the
+  credential-record note + Recovery row).
+- **4d the usage-case matrix**: 9 cases executed — fresh install
+  @ main 1.36.4 and the real merge-scenario upgrade and full
+  uninstall inside a DinD sandbox (the lifecycle green: the upgrade
+  validated **201/0/2 of 203 inside the sandbox**, .env preservation
+  exact); idempotent re-run (all four keys reused from .env); the
+  update machinery + **update.sh --selftest** (15 decision-logic
+  fixtures — the fold-in); per-tool uninstall previews; dry-runs
+  everywhere; pty-driven interactive flows; the --skip flags.
+  **Four real defects found and fixed**: prereq_ensure_docker on
+  systemd-less systems (the daemon-start fall-through);
+  the db healthcheck's missing start_period (the upgrade path's
+  flakiness); 01_env's missing --dry-run; **opencode 2.6.4's
+  string-shaped plugin entries broke the slim pin check — any fresh
+  install at HEAD failed it** (fixed for both shapes; key evidence
+  for the pending 2.6.4 update review).
+- **Stage 5 (the pre-merge additions)**: **testing/** — the DinD sandbox
+  lifecycle preserved as a permanent asset (`sandbox-lifecycle.sh`,
+  parameterized --from/--to/--tools/--keep, + the best-practices README
+  with the three testing layers and the nine practices earned by real
+  4d failures); the full documentation review against 2.5.0 (nine
+  findings fixed: the README's multi-key-era claims, the panel count,
+  the archive paths, the virtual-keys header, the Admin-UI wording,
+  the AGENTS.md structure); the docs/review dossiers archived under
+  `archive/stage-N/` with plan.md as the canonical summary.
+- **Post-merge follow-ups recorded** (each with its own review):
+  opencode 2.6.4, codex 0.179.0, claude-code 2.1.352, litellm 1.114.0
+  — via update.sh.
+
+## [2.4.0] - 2026-12-18
+
+### Stage 3 — Coding Tools (pre-merge component review)
+
+All four phases gated and approved; dossiers in `docs/review/stage-3/`.
+A council review of every tool against the official MaaS + tool docs
+consolidated the findings; all owner decisions implemented.
+
+- **3a opencode + slim**: slim 3.0.8 → 3.0.9 (stability-verified on
+  2.5.1). The image-400 root cause fixed host-side: opencode 2.5.1
+  defaults modality-undeclared models to `[text, image]`,
+  short-circuiting slim's armed interception — glm-5.3 now declares
+  `modalities {input: ["text"]}` (both providers) +
+  `experimental.subagent_depth: 2`; config debt cleaned (retired
+  `backgroundJobs`, legacy `explorer.mcps`); `lsp: true` explicit;
+  manual tests T1–T7 user-verified. **TOOLS.md created** — the
+  five-tool capability/limitation comparison.
+- **3b Codex**: installed 0.177.4, **lean per user directive** (no
+  external MCP/skill registrations — `04_skills_mcps.sh` is the sole
+  installer for additional bundles); `[agents] enabled = false`
+  (replaces the deprecated `multi_agent`); the catalog fixed —
+  `input_modalities` (glm text-only: the 400 reproduced in codex,
+  then fixed; deepseek vision verified), `default_reasoning_level` +
+  `model_reasoning_effort = "high"`, dead ModelInfo fields removed;
+  validator per-tool-optional bundle semantics (H2/H3/H4/H7).
+- **3c Claude Code**: 2.1.347 + `DISABLE_AUTOUPDATER=1`; anchor
+  `sonnet-5-5[1m]`; `ANTHROPIC_AUTH_TOKEN`; the retired-anchor key
+  cleaned from the merge. **Prompt caching enabled via the native
+  `/v1/messages` passthrough** (`custom_openai/` +
+  `supported_endpoints` + `cache_control_ttl`) — a council-reviewed
+  falsification of the earlier "caching not possible" claim (MaaS
+  honors explicit system-block caching ≥ ~2,048-token prefixes; the
+  old `anthropic/` SDK transform stripped the breakpoints); warm
+  requests ~5× cheaper, live-verified. The `/model` picker cleaned
+  (`availableModels` allowlist + `replaceBuiltInOptions` — user
+  TUI-verified); auto-mode-disabled documented.
+- **3d Pi**: 1.4.0 → 1.10.0 (six minors of LiteLLM fixes); capability
+  declarations in models.json (`input` from VISION_MODELS +
+  `reasoning` from REASONING_MODELS, generated by 03d); 03d now
+  writes settings.json (`defaultModel` + `defaultThinkingLevel:
+  "high"` — pi's `medium` default 400s on MaaS) and the per-model
+  `cost` block (USD per million tokens per the pi schema).
+- **Council doc review**: the codex update-lock TOML bug fixed
+  (`check_for_update_on_startup` was misplaced after the provider
+  header — silently not enforced); the official effort mapping
+  corrected everywhere (glm low = lightweight / high = enhanced /
+  max = deep, default max — the 1a-era mapping was wrong); `high`
+  kept as the deliberate documented deviation from MaaS's `max`
+  default.
+- **User directives**: lean-all (no tool carries external MCP servers
+  or additional skills by default — a component's own bundled
+  defaults remain: slim's ~11 skills + explorer MCPs, codex's bundled
+  skills); updates locked to the stack (opencode `update: "disable"`,
+  slim `autoUpdate: false`, codex `check_for_update_on_startup =
+  false`, claude `DISABLE_AUTOUPDATER=1`, pi manual-only — `update.sh`
+  is the only update path); TOOLS.md standardized (dimension tables
+  per tool for cross-tool comparison).
+
+## [2.3.0] - 2026-12-15
+
+### Stage 2 — Observability (pre-merge component review)
+
+All three phases gated and approved; dossiers in `docs/review/stage-2/`.
+
+- **2a Prometheus**: bumped v3.16.0 → **v3.17.0** (three security
+  fixes: Go CVE-2026-111943, x/net CVE-2026-78661/97045, a `/graph`
+  open redirect); removed the unused `--web.enable-lifecycle` flag
+  (it exposed `/-/quit` on the unauthenticated localhost port —
+  `POST /-/reload` now 403s); recording rules designed and rejected
+  with documented reasoning (the `$window` variable makes fixed-window
+  rules unusable; trivial load at this scale).
+- **2b Grafana dashboard audit** (user-requested calculation review):
+  every panel's expression checked against v1.113.2 metric semantics
+  (source + docs) with live spot-checks. Fixes: the health-check
+  exclusion standardized across 22 expressions (RPS/RPM were ~13%
+  inflated by probe traffic; spend carried phantom probe spend; the
+  six P95 latency panels were biased down by fast probes);
+  "Cache hit ratio" repurposed from the unused response-cache layer
+  (~0%, misleading) to the **provider prompt-cache ratio** (91.9%
+  glm / 78.5% deepseek — the layer that actually fires); the
+  duplicate cache panel and a proposed lifecycle row removed on
+  user send-backs. Grafana 13.3.1 → **13.4.0** (CVE-2026-88965).
+  Noted: health probes rarely trip the Anthropic endpoint's 81111
+  protection (4/24h; real traffic unaffected); an image-to-text-model
+  400 diagnosed (correct behavior, all config layers right) and
+  deferred to 3a.
+- **2c Exploration UX**: ad-hoc filter variable (interactive per-label
+  filtering of every panel); REFERENCE "Exploring metrics" section
+  (metric-family table, query cookbook, Explore workflow); second
+  per-tool dashboard deferred.
+
+Validation baseline: 169/0/1 out of 170 (`--skip-codex`).
+
+## [2.2.0] - 2026-12-14
+
+### Stage 1 — LiteLLM + data layer (pre-merge component review)
+
+All seven phases gated and approved; dossiers in `docs/review/stage-1/`.
+
+- **1a Deployments & values**: empirically verified Huawei's rate-limit
+  scope (per account per model — NOT per key; a 4 QPS burst cap; sticky
+  81111 stability protection) and simplified to a single MaaS key: 2
+  deployments per model (one per format), each declaring the full
+  account pool with documented shared-pool semantics. `max_tokens` =
+  max-output semantics (Pi output byte-identical),
+  `supports_assistant_prefill` for deepseek, Responses-API bridge
+  comment fixed, and a pricing-drift detector in 05 (models.sh vs the
+  running container's cost map — negative-tested).
+- **1b Load balancing**: switched to simple-shuffle (the upstream is the
+  rate-limit enforcer); removed `RateLimitErrorAllowedFails` (it
+  bypassed LiteLLM's lone-deployment protection and turned bursts into
+  60s full-model outages — empirically shown); cooldown 60→5, router
+  retries 6→2. The same 8-concurrent burst that produced 4×429 + a 60s
+  outage now yields 8×200 with zero client-visible errors.
+- **1c Admin UI**: `model_info.logo_url` (Huawei logo) on all 4
+  deployments — the supported per-model icon override; the Anthropic
+  icon on the claude-* rows is gone (vision-verified). Prefix-derived
+  provider text accepted + documented; the forced change-password gate
+  on first admin login documented.
+- **1d PostgreSQL & data lifecycle**: `model_map_information` excluded
+  from spend-log metadata (was ~9.6 KB/row — the 2.6 GB driver),
+  retention 30d + cleanup cron 04:00 UTC, health-check retention 7d,
+  error logs out of the DB, postgres pinned 16.16-alpine3.25 (17/18
+  unsupported by the bundled Prisma). One-time reclaim: DB
+  2628→485 MB (−81%); 4.9 GB pre-upgrade dump deleted.
+- **1e Redis**: not added — the canonical single-worker exemption;
+  trigger conditions documented; response caching ruled out (useless
+  for agentic traffic; semantic mode documented as actively harmful).
+- **1f Features**: hardening bundle (`trusted_proxy_ranges: []`,
+  `json_logs`, `LITELLM_LOG=ERROR`, `LITELLM_MODE=PRODUCTION`);
+  alerting skipped with a how-to-add-later recipe; Rust fast-path,
+  batch writes, and the deprecations check skipped with documented
+  reasoning.
+- **1g Version**: LiteLLM v1.113.1 → v1.113.2 (no-action patch; the
+  drift detector re-proved the catalog against the new image).
+
+Validation baseline: 169/0/1 out of 170 (`--skip-codex`; codex absent —
+the 3c decision). Note: the Admin UI password was rotated during 1c
+evidence capture (the UI forces a change on first admin login); the
+`.env` record was updated to match.
+
+## [2.1.2] - 2026-12-11
+
+### Added — pre-merge component review plan
+
+- `docs/review/plan.md`: master plan for the gated pre-merge review — 18
+  phases across 4 stages (LiteLLM + data layer, observability, coding
+  tools, scripts end-to-end), each phase a committed dossier with per-item
+  user gates, plus the fold-in mapping for known follow-ups, a pin
+  snapshot baseline, and the gate log recording every decision.
+- Structural decisions recorded: committed dossiers, per-item gates,
+  commit-per-phase / bump-per-stage git policy. The merge to `main` stays
+  held until all stage gates pass.
+
+## [2.1.1] - 2026-12-11
+
+### Fixed — oracle review round (P3 + P4 gates) and docs sync
+
+- **update.sh:** the slim update path was doubly broken — it still passed
+  slim 3.0.8's removed installer flags (`--companion=no
+  --background-subagents=yes`, which hard-fail the install) and its floor
+  guard misparsed `opencode v2.5.1` as `opencodev2.5.1` (never passing);
+  the opencode version row showed a perpetual "update available" for the
+  same reason. All three now extract the semver (`grep -oE`) like 03a.
+  Also removed the stale plugin-pin sed on the (pin-less) opencode.json
+  template, and the curl update path now exports `~/.opencode/bin` before
+  re-running 03a.
+- **02_litellm.sh / 05_validate.sh:** fail fast when
+  `HUAWEI_MAAS_API_BASE` / `HUAWEI_MAAS_ANTHROPIC_API_BASE` are unset (the
+  config references them via `os.environ/`; the key pre-flight's fallback
+  previously masked the gap) + two new A1 checks for the same.
+- **keys.sh:** the collision-path delete is now exit-code checked (a failed
+  delete retries instead of losing the self-heal), and the final mint
+  failure logs a truncated response instead of a generic hint; the
+  unreachable `Response:` line no longer risks printing a minted key.
+- **uninstall.sh:** restored a prompted `~/.bun` removal (the pipeline
+  still installs bun for slim's `bunx`; the footprint summary is honest
+  again).
+- **03a_opencode.sh:** uses `version_ge` from common.sh (was a local
+  duplicate), the migration jq guards a non-object `.mcp.servers` instead
+  of silently dropping legacy entries, and a dead dry-run branch is gone.
+- **Docs synced to the v2 + MaaS-native reality** (+188 lines across
+  INSTALLATION/REFERENCE/SKILL/README): v2 install channel and floor,
+  slim 3.0.8, the v2 config shape (`agents.disabled`, `permissions` array,
+  `websearch.provider: tinyfish`, `mcp.servers`), native `huawei_maas/`
+  upstreams with the corrected cache-read pricing, config.yaml 644
+  rationale, no custom entrypoint, restart-after-key-rotation note, and
+  the v2 uninstall footprint. SKILL.md links now say "in the repo root"
+  (the installed copy is standalone).
+
+## [2.1.0] - 2026-12-11
+
+### Changed — native Huawei MaaS provider + LiteLLM v1.113.1
+
+- **OpenAI-format deployments now use LiteLLM's native `huawei_maas/<model>`
+  upstream** (openai_like registry provider, landed upstream in v1.112.0).
+  Client-facing model names are unchanged (glm-5.3,
+  deepseek-v4.1-flash-1017) — zero tool-config churn. LiteLLM's built-in
+  cost map supplies pricing, context limits, capability flags, and
+  deepseek's off-peak schedule; no model_info is emitted for these
+  deployments. Verified live: the gateway resolves
+  huawei_maas/deepseek-v4.1-flash-1017 with cache-read 6e-9, max output
+  384000, and the native off-peak window active.
+- **Anthropic-format (claude-\*) deployments keep the `anthropic/`
+  passthrough** (Claude Code fidelity) with **corrected manual pricing**:
+  deepseek cache-read 3e-8 → 6e-9 (peak) and off-peak cache 1.5e-8 → 3e-9,
+  matching Huawei's price sheet and LiteLLM's native rows — fixes a 5×
+  cache-read overcharge in spend tracking.
+- **LiteLLM v1.109.4 → v1.113.1** (staged: Postgres dump backup taken;
+  startup verified — the Rust-only router accepts usage-based-routing-v2).
+- **Custom entrypoint.sh removed** — its health-probe sed has been a no-op
+  since LiteLLM v1.97.0, and v1.113.1's image moved the real entrypoint
+  (`/app/docker-entrypoint.sh`); the image's own entrypoint now runs
+  directly.
+- **config.yaml permissions 600 → 644**: v1.111+ images run as non-root UID
+  65532, which must read the mounted config; the file holds no secrets
+  (all credentials use `os.environ/` indirection, injected via env_file).
+- **05_validate Section A**: model_info-derived counts now expect
+  Anthropic-only deployments; new checks assert the native huawei_maas
+  upstream count and that manual model_info is confined to the Anthropic
+  side.
+- **Verified end-to-end**: all four tool virtual keys tested through the
+  new configuration — opencode (`/v1/chat/completions`), codex
+  (`/v1/responses` via the chat-completions bridge), claude
+  (`/v1/messages` Anthropic passthrough), pi (`/v1/chat/completions`) —
+  with spend attributed correctly per key alias.
+
+## [2.0.0] - 2026-12-11
+
+### Changed — OpenCode v2 migration (breaking)
+
+The gateway now installs and configures **OpenCode v2** (the `@opencode/cli`
+line, via `https://opencode.ai/v2/install`) with **oh-my-opencode-slim 3.0.8**.
+Existing v1 installs upgrade in place by re-running `scripts/03a_opencode.sh`:
+version-comparing gates upgrade the binary when below the 2.3.0 floor and
+reinstall the plugin when its `$schema` version is older; the v1 `.mcp` config
+block is migrated to `mcp.servers` in the same run. Verified end-to-end:
+sandbox fresh install and a live v1.19.4 → v2.5.1 upgrade, both green through
+the full validation suite.
+
+- **opencode.json.template → native v2 schema**: `agents.<id>.disabled`,
+  ordered `permissions` array, `websearch.provider: "tinyfish"` (zero-key
+  search — v2 removed the `OPENCODE_ENABLE_EXA` mechanism), no `lsp` (v2
+  dropped language servers), and no plugin pin — slim's installer owns the
+  `plugins` entry. Provider blocks unchanged (v2 normalizes them).
+- **03a_opencode.sh**: v2 install channel; version-comparing gates (binary
+  floor + slim `$schema` compare); new slim install markers
+  (`~/.cache/opencode/npm/…`); dropped slim's removed flags; strips the
+  obsolete `OPENCODE_ENABLE_EXA` / `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS`
+  exports from `~/.bashrc`; preserves `.plugins` and migrates legacy `.mcp`
+  → `mcp.servers` on config rewrites.
+- **mcp.sh**: opencode registrations write `.mcp.servers.<name>` =
+  `{type:"local", command, disabled:false}` — the v1 flat-`.mcp` verify
+  false-positive is gone.
+- **update.sh**: opencode version source = npm `@opencode/cli` (the old
+  github `sst/opencode` check returned the v1 line); opencode updates re-run
+  03a; slim updates refuse below the opencode floor unless opencode updates
+  in the same run; opencode-before-slim ordering.
+- **uninstall.sh**: removes the v2 footprint (cli.json, service.json,
+  `~/.cache/opencode`, `~/.local/share/opencode`, `~/.local/state/opencode`)
+  alongside the v1-era files; dropped a dead `.bun` teardown branch.
+- **05_validate.sh**: Section B asserts the v2 shapes (plugins entry,
+  agents.disabled, permissions, websearch provider, mcp.servers node
+  extraction in H1) plus an opencode floor check; removed the obsolete
+  background-subagents env check; recounted skip/fail literals.
+- **keys.sh**: collision-aware key minting — LiteLLM enforces unique key
+  aliases, so minting over an existing alias now deletes the old key and
+  retries instead of failing after 3 attempts (also self-heals configs
+  holding a deleted key on the next 03a run).
+- **versions.sh**: `OPENCODE_MIN_VERSION="2.3.0"` (slim's engines floor);
+  rea-agents 6.10.1 (writes the v2 `mcp.servers` registration shape).
+
+### Breaking / operational notes
+
+- OpenCode 1.x sessions keep running until restarted; start new sessions on
+  v2 after the 03a re-run.
+- Replacing a virtual key while an opencode session is running invalidates
+  that session's subagent spawns — restart opencode after key rotation.
+- The zero-key EXA websearch is gone (upstream removal); tinyfish replaces
+  it keylessly. A search-provider key (EXA/TAVILY/etc.) can be added later
+  via environment variables.
+- Docs sync (INSTALLATION/REFERENCE/SKILL opencode sections) follows in the
+  docs pass.
+
+## [1.37.0] - 2026-11-27
+
+### Changed — debloat pass: single-source docs, configs, and version pins
+
+First pass of the `opencode-v2` line (OpenCode v2 migration follows in the
+next passes; this pass is v2-independent cleanup + component updates).
+
+- **Docs consolidated to one canonical location per topic** (−126 lines):
+  upgrade/update-tools/uninstall/backup procedures → INSTALLATION.md;
+  scripts/endpoints/env-vars/remote-access tables → REFERENCE.md; README.md
+  and SKILL.md now carry short summaries + precise cross-links. Removed a
+  stale v1.35.0 renumbering note.
+- **Duplicate config templates deleted:** `configs/litellm/config.yaml.template`
+  (02_litellm.sh emits the real config inline from models.sh; the template's
+  only consumer was a warn-only drift check, also removed from 05_validate)
+  and `configs/claude-code/.env.template` (reference-only; no script reads
+  it — 03c builds settings.json inline).
+- **02_litellm.sh:** config.yaml is now compare-before-write (no more
+  identical `.bak.*` churn on no-op re-runs; mirrors 03a's pattern) and no
+  longer emits the deprecated no-op `set_verbose: False`.
+- **05_validate.sh:** extracted `check_perms_600` / `check_binary_installed`
+  helpers (behavior-preserving 1:1 replacement of 5 perms blocks and 4
+  binary checks); adopted the shared version getters.
+- **versions.sh:** new `slim_version()` and `compose_image_tag()` getters —
+  SLIM_VERSION is now parsed in one place (was 4) and compose image tags in
+  one place (was 3); adopted by 02_litellm.sh, 05_validate.sh, update.sh.
+  `@drawio/mcp` pin 1.12.0 → 1.13.1 (description-only upstream delta).
+  rea-agents intentionally held at 6.9.0 until the OpenCode v2 migration
+  (6.10.x writes the v2 `mcp.servers` registration shape).
+- **03a_opencode.sh:** the plugin pin inside `opencode.json.template` is now
+  substituted from `SLIM_VERSION` at write time — one writer, no drift
+  (previously the template carried an independent hardcoded pin).
+- **configs/.env.template:** removed the dead
+  `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS` block (idempotency verified:
+  generated `.env` byte-identical before/after).
+- **docker-compose.yml:** LiteLLM v1.109.1 → v1.109.4 (same-minor security
+  patch: `/key/info` userless-key authz fix + MCP-gateway DCR opt-in
+  hardening; no breaking changes).
+- **Grafana:** the cache-hit-ratio panel migrated off the deprecated
+  `litellm_requests_metric_total` to `litellm_proxy_total_requests_metric_total`
+  (label `model` → `requested_model`, with a `label_replace` bridge for the
+  cache-misses numerator and internal-health-check traffic excluded from
+  both sides; verified against live Prometheus).
+
 ## [1.36.4] - 2026-11-23
 
 ### Fixed — install-pipeline output cosmetics
