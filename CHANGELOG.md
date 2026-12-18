@@ -5,11 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.1] - 2026-12-19
+
+### Validator — the A3 health false positive, closed end-to-end
+
+- **05_validate.sh A3**: the claude-* passthrough deployments' background
+  health-probe 404s are now classified as the known structural shape —
+  alongside the existing content-moderation classification — instead of
+  "real errors". LiteLLM's health checker probes every deployment with a
+  chat-completions request, which MaaS's anthropic endpoint does not
+  serve, so the two `custom_openai/*` deployments 404 permanently by
+  design (documented in the 3c review). The warn labeled "may be
+  transient" since stage 3 was neither. Classification is tight
+  (`custom_openai/*` model + `Error code: 404` + `APIG.0101`); any other
+  error on those deployments still warns.
+- **05_validate.sh A5b (new)**: the classification is now backed by a
+  positive test — an unconditional `/v1/messages` smoke per claude-*
+  model with the master key. Previously that path was exercised only by
+  E4 (which requires the claude CLI installed and probed just one of the
+  two models — `claude-glm-5.3`'s messages path was tested nowhere). The
+  validator baseline is now a clean **187/0/0** (185 + the two A5b
+  checks), so any *real* health regression is the only possible warn.
+- **05_validate.sh A3 (hardening, from the fresh-oracle pass)**: the
+  `/health` HTTP status is now captured — a non-200 response (401/500
+  with a JSON error body) previously parsed as "no unhealthy endpoints"
+  and false-passed; it now fails with an actionable message. The
+  analysis was rewritten in jq (a dependency the script already ensures),
+  removing the undeclared python3 dependency; a missing
+  `unhealthy_endpoints` key or unparseable body now warns with a
+  response-head diagnostic instead of passing.
+- **CHANGELOG**: the four stage dossier paths gained the `archive/`
+  segment (the same fix the stage-5 docs review applied elsewhere).
+
 ## [2.5.0] - 2026-12-18
 
 ### Stage 4 — Scripts end-to-end (the usage-case matrix)
 
-All four phases gated and approved; dossiers in `docs/review/stage-4/`.
+All four phases gated and approved; dossiers in `docs/review/archive/stage-4/`.
 Each phase passed a fresh-oracle quality pass; 4b additionally passed
 a three-seat council review.
 
@@ -80,7 +112,7 @@ a three-seat council review.
 
 ### Stage 3 — Coding Tools (pre-merge component review)
 
-All four phases gated and approved; dossiers in `docs/review/stage-3/`.
+All four phases gated and approved; dossiers in `docs/review/archive/stage-3/`.
 A council review of every tool against the official MaaS + tool docs
 consolidated the findings; all owner decisions implemented.
 
@@ -138,7 +170,7 @@ consolidated the findings; all owner decisions implemented.
 
 ### Stage 2 — Observability (pre-merge component review)
 
-All three phases gated and approved; dossiers in `docs/review/stage-2/`.
+All three phases gated and approved; dossiers in `docs/review/archive/stage-2/`.
 
 - **2a Prometheus**: bumped v3.16.0 → **v3.17.0** (three security
   fixes: Go CVE-2026-111943, x/net CVE-2026-78661/97045, a `/graph`
@@ -173,7 +205,7 @@ Validation baseline: 169/0/1 out of 170 (`--skip-codex`).
 
 ### Stage 1 — LiteLLM + data layer (pre-merge component review)
 
-All seven phases gated and approved; dossiers in `docs/review/stage-1/`.
+All seven phases gated and approved; dossiers in `docs/review/archive/stage-1/`.
 
 - **1a Deployments & values**: empirically verified Huawei's rate-limit
   scope (per account per model — NOT per key; a 4 QPS burst cap; sticky

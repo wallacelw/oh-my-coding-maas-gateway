@@ -349,34 +349,54 @@ if [ "$RUN_LITELLM" = true ]; then
     fi
 
     if [ -n "${LITELLM_MASTER_KEY:-}" ]; then
-      HEALTH_RESP=$(curl -s --connect-timeout 10 --max-time 15 "$LITELLM_URL/health" --config - 2>/dev/null <<CURLCFG || true
+      HEALTH_RAW=$(curl -s --connect-timeout 10 --max-time 15 -w '\n%{http_code}' "$LITELLM_URL/health" --config - 2>/dev/null <<CURLCFG || true
 header = "Authorization: Bearer $LITELLM_MASTER_KEY"
 CURLCFG
 )
-      HEALTH_ANALYSIS=$(echo "$HEALTH_RESP" | python3 -c "
-import sys, json
-d = json.load(sys.stdin)
-unhealthy = d.get('unhealthy_endpoints', [])
-moderation_errors = 0
-other_errors = 0
-MODERATION_PATTERN = 'sensitive information'
-for e in unhealthy:
-    err = str(e.get('error', ''))
-    if MODERATION_PATTERN in err:
-        moderation_errors += 1
-    else:
-        other_errors += 1
-print(f'{moderation_errors} {other_errors} {len(unhealthy)}')
-" 2>/dev/null || echo "0 0 0")
-      MODERATION_COUNT=$(echo "$HEALTH_ANALYSIS" | cut -d' ' -f1)
-      OTHER_FAIL_COUNT=$(echo "$HEALTH_ANALYSIS" | cut -d' ' -f2)
-      UNHEALTHY_COUNT=$(echo "$HEALTH_ANALYSIS" | cut -d' ' -f3)
-      if [ "$UNHEALTHY_COUNT" = "0" ]; then
-        pass "All deployments healthy (unhealthy_count=0)"
-      elif [ "$OTHER_FAIL_COUNT" = "0" ]; then
-        pass "All deployments reachable — $MODERATION_COUNT flagged by content moderation (known LiteLLM probe issue, not a real failure)"
+      HEALTH_CODE=$(echo "$HEALTH_RAW" | tail -n 1)
+      if [ "$HEALTH_CODE" != "200" ]; then
+        fail "Per-model health endpoint returned HTTP $HEALTH_CODE (expected 200) — check LITELLM_MASTER_KEY and the litellm_proxy logs"
+        log_dim "  /health response head: $(echo "$HEALTH_RAW" | head -c 120 | tr '\n' ' ')"
       else
-        warn "unhealthy_count=$UNHEALTHY_COUNT ($OTHER_FAIL_COUNT real errors, $MODERATION_COUNT content-moderation) — may be transient"
+        HEALTH_RESP=$(echo "$HEALTH_RAW" | sed '$d')
+        # Classify each unhealthy entry: content-moderation (known LiteLLM
+        # probe shape), the claude-* passthrough 404s (LiteLLM probes every
+        # deployment with chat-completions, which MaaS's anthropic endpoint
+        # does not serve — a 404 APIG.0101 on a custom_openai/* model is the
+        # known structural shape; the /v1/messages path itself is positively
+        # smoke-tested in A5b), or a real error.
+        HEALTH_ANALYSIS=$(echo "$HEALTH_RESP" | jq -r '
+          if (type == "object" and has("unhealthy_endpoints")) then
+            [ .unhealthy_endpoints[] |
+                ((.error // "") | tostring) as $err |
+                ((.model // "") | tostring) as $model |
+                (if ($err | contains("sensitive information")) then "moderation"
+                 elif ($model | startswith("custom_openai/")) and ($err | contains("Error code: 404")) and ($err | contains("APIG.0101")) then "passthrough"
+                 else "other" end)
+            ] as $c |
+            ($c | map(select(. == "moderation")) | length) as $m |
+            ($c | map(select(. == "passthrough")) | length) as $p |
+            ($c | map(select(. == "other")) | length) as $o |
+            "\($m) \($p) \($o) \($c | length)"
+          else
+            halt_error(1)
+          end' 2>/dev/null || echo "PARSE_FAIL")
+        if [ -z "${HEALTH_ANALYSIS:-}" ] || [ "$HEALTH_ANALYSIS" = "PARSE_FAIL" ]; then
+          warn "Per-model health unparseable (/health returned no usable JSON within 15s) — may be transient, re-run to confirm"
+          log_dim "  /health response head: $(echo "$HEALTH_RESP" | head -c 120 | tr '\n' ' ')"
+        else
+          MODERATION_COUNT=$(echo "$HEALTH_ANALYSIS" | cut -d' ' -f1)
+          PASSTHROUGH_404_COUNT=$(echo "$HEALTH_ANALYSIS" | cut -d' ' -f2)
+          OTHER_FAIL_COUNT=$(echo "$HEALTH_ANALYSIS" | cut -d' ' -f3)
+          UNHEALTHY_COUNT=$(echo "$HEALTH_ANALYSIS" | cut -d' ' -f4)
+          if [ "$UNHEALTHY_COUNT" = "0" ]; then
+            pass "All deployments healthy (unhealthy_count=0)"
+          elif [ "$OTHER_FAIL_COUNT" = "0" ]; then
+            pass "All deployments reachable — $MODERATION_COUNT content-moderation, $PASSTHROUGH_404_COUNT passthrough-probe 404s (known probe shapes, not real failures)"
+          else
+            warn "unhealthy_count=$UNHEALTHY_COUNT ($OTHER_FAIL_COUNT real errors, $MODERATION_COUNT content-moderation, $PASSTHROUGH_404_COUNT passthrough-probe 404s) — may be transient, re-run to confirm"
+          fi
+        fi
       fi
     else
       skip "Per-model health (LITELLM_MASTER_KEY not set)"
@@ -682,6 +702,28 @@ CURLCFG
         pass "Inference ($model_name): responded"
       else
         fail "Inference ($model_name): did not respond"
+      fi
+    done
+
+    # The claude-* passthrough deployments serve only /v1/messages (LiteLLM's
+    # health probe 404s them by design — see A3); smoke-test that path
+    # directly so the A3 known-shape classification is backed by a positive
+    # test, regardless of which coding tools are installed.
+    echo ""
+    log_info "A5b. Messages passthrough smoke test (claude-* models)"
+    for model_entry in "${MODELS[@]}"; do
+      IFS=':' read -r model_name _ <<< "$model_entry"
+      CLAUDE_MODEL="claude-$model_name"
+      if curl -sf -m 30 "$LITELLM_URL/v1/messages" \
+           --config - \
+           -H "Content-Type: application/json" \
+           -H "anthropic-version: 2023-06-01" \
+           -d "{\"model\":\"$CLAUDE_MODEL\",\"messages\":[{\"role\":\"user\",\"content\":\"ok\"}],\"max_tokens\":1}" >/dev/null 2>&1 <<CURLCFG; then
+header = "Authorization: Bearer $LITELLM_MASTER_KEY"
+CURLCFG
+        pass "Messages passthrough ($CLAUDE_MODEL): responded"
+      else
+        fail "Messages passthrough ($CLAUDE_MODEL): did not respond"
       fi
     done
   else

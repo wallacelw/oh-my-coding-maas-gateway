@@ -10,7 +10,7 @@ against a live box.
 | Layer | What | Cost | When |
 |---|---|---|---|
 | Selftests | `03a_opencode.sh --selftest`, `update.sh --selftest` — fixture tests of intricate logic (the migration jq, the update decision logic) | seconds, no network | after touching that logic |
-| Live validation | `./scripts/05_validate.sh` — the 185-check suite against the running stack | ~1 min | after any change |
+| Live validation | `./scripts/05_validate.sh` — the 187-check suite against the running stack | ~1 min | after any change |
 | The sandbox lifecycle | `testing/sandbox-lifecycle.sh` — fresh install of one release, the upgrade to another over it, the full teardown | ~15–30 min, ~8GB disk | pre-merge, after major pipeline changes, when an upstream release changes config formats |
 
 ## Running the lifecycle
