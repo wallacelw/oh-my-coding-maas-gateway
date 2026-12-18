@@ -1,7 +1,7 @@
 # Stage 4c — Orchestration scripts + the SKILL.md companion (dossier)
 
-Status: **FOR REVIEW** — gate 4c
-Built: 2026-12-18 · branch `opencode-v2` @ `39b939c` (VERSION 2.4.0)
+Status: **CLOSED — gate approved 2026-12-18** (after the oracle pass)
+Built: 2026-12-18 · branch `opencode-v2` @ `04e8399` (dossier) → `ff611a7` (implementation) → `e2de717` (oracle fixes)
 Scope: `scripts/bootstrap.sh` (831), `scripts/update.sh` (721),
 `scripts/uninstall.sh` (608), `scripts/install-skill.sh` (119),
 `SKILL.md` (352) — 2,631 lines, all read line-by-line. Fold-ins:
