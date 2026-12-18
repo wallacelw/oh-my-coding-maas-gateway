@@ -1,7 +1,7 @@
 # Stage 4d — Usage-case matrix (dossier)
 
-Status: **FOR REVIEW** — gate 4d
-Built: 2026-12-18 · branch `opencode-v2` @ `a53b99e` (VERSION 2.4.0)
+Status: **CLOSED — gate approved 2026-12-18** (after the oracle pass)
+Built: 2026-12-18 · branch `opencode-v2` @ `adaf306` (dossier) → `896d880`–`cfe5c43` (the matrix + its four fixes + the oracle round)
 Scope: not a line-by-line review — an **execution matrix**: every usage
 case of the pipeline, exercised live or sandboxed, with evidence per
 case. Fold-in: the `update.sh --selftest` harness.

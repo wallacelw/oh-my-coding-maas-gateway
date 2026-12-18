@@ -5,6 +5,68 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - 2026-12-18
+
+### Stage 4 — Scripts end-to-end (the usage-case matrix)
+
+All four phases gated and approved; dossiers in `docs/review/stage-4/`.
+Each phase passed a fresh-oracle quality pass; 4b additionally passed
+a three-seat council review.
+
+- **4a helpers**: the versions-manifest fold-in (SLIM_VERSION →
+  versions.sh; slim_version() a one-liner; update.sh's sed + commit
+  targets moved); run_with_spinner's predictable-path mktemp fallback
+  dropped; `local attempt`; bundle_is_current's dest→src reverse
+  check (deleted-upstream files no longer hide); the glm effort
+  comment synced to the council-verified mapping; sourced-by lists
+  corrected.
+- **4b numbered scripts** (with the user adjustments): **07
+  dashboard_shots + grafana_shots.py removed** (dashboard validation
+  is done by the user in Grafana); **06_backup removed** (the DB is
+  reproducible state — keys re-mint via 03x, spend history 30d-bounded;
+  docs gain the manual pg_dump one-liner); **the .env credential
+  record** — one organized file holding every login and secret, the
+  four per-tool virtual keys recorded by 03a–03d via update_env_var,
+  .env-first reuse chain, 01 preserves them, 05 gains record +
+  G3-consistency checks; **04 --remove** (per-tool, per-bundle
+  uninstall; --purge for the npm globals; [none]-default menu);
+  05 hardening — block-scoped deployment_block replaces the grep -A 20
+  distance checks, the claude-* passthrough drift checks (guards the
+  ~5× prompt-caching win), pi declaration asserts, absent bundles
+  pass-with-note, absent-tool sections auto-skip, CHECKS-array-derived
+  counts; 03a --selftest (7 fixtures for the migration/merge jq);
+  file_perms promoted to common.sh; the council round's fixes
+  (post-unregister verification, ON_ERROR_STOP in the restore docs,
+  the sk- format check on --virtual-key, the same-state count
+  reconciliation 169→185 = +17−1).
+- **4c orchestration**: bootstrap's Claude-key summary fixed (dead
+  since 3c's AUTH_TOKEN move); **update.sh --no-commit** (the fold-in:
+  apply updates, leave the pin changes for review); uninstall
+  --bundles gains the shared-dir belt-and-braces; opencode session
+  data prompted on uninstall (kept by default — the other three tools
+  always preserved theirs); the --yes gates fixed (SKIP_CONFIRM, not
+  AUTO_YES — the removal prompts never fired standalone); SKILL.md
+  synced (single-key wording, the renamed .env section, the
+  credential-record note + Recovery row).
+- **4d the usage-case matrix**: 9 cases executed — fresh install
+  @ main 1.36.4 and the real merge-scenario upgrade and full
+  uninstall inside a DinD sandbox (the lifecycle green: the upgrade
+  validated **201/0/2 of 203 inside the sandbox**, .env preservation
+  exact); idempotent re-run (all four keys reused from .env); the
+  update machinery + **update.sh --selftest** (15 decision-logic
+  fixtures — the fold-in); per-tool uninstall previews; dry-runs
+  everywhere; pty-driven interactive flows; the --skip flags.
+  **Four real defects found and fixed**: prereq_ensure_docker on
+  systemd-less systems (the daemon-start fall-through);
+  the db healthcheck's missing start_period (the upgrade path's
+  flakiness); 01_env's missing --dry-run; **opencode 2.6.4's
+  string-shaped plugin entries broke the slim pin check — any fresh
+  install at HEAD failed it** (fixed for both shapes; key evidence
+  for the pending 2.6.4 update review).
+- **Post-merge follow-ups recorded** (each with its own review):
+  opencode 2.6.4, codex 0.179.0, claude-code 2.1.352, litellm 1.114.0
+  — via update.sh.
+
 ## [2.4.0] - 2026-12-18
 
 ### Stage 3 — Coding Tools (pre-merge component review)
