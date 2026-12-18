@@ -34,7 +34,8 @@ input — first multimodal model)
 
 The bootstrap script is the only installation method. It handles
 everything — prerequisites, Docker stack, coding tools, virtual keys,
-companion skill + agent tool bundles (default-on), then validation.
+the companion skill + agent tool bundles (installed by step 04; opt out
+with `--no-skill`/`--no-bundles`), then validation.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/wallacelw/oh-my-coding-maas-gateway/main/scripts/bootstrap.sh | bash
@@ -44,9 +45,9 @@ Bootstrap will collect your Huawei MaaS API key (validated prompt, or
 `--api-key=` / env var), show an interactive
 menu to select which coding tools to install, auto-install prerequisites,
 deploy the proxy + observability stack, configure each tool with its own
-virtual key, install (default-on; opt out with `--no-skill`/`--no-bundles`)
-the companion skill
-and agent tool bundles, then run validation. Bootstrap's menus are the only
+virtual key, install the companion skill
+and agent tool bundles (step 04's defaults; opt out with
+`--no-skill`/`--no-bundles`), then run validation. Bootstrap's menus are the only
 interactive part — the pipeline itself runs non-interactive.
 
 ### Non-interactive
@@ -96,7 +97,7 @@ for the full procedure, including non-interactive reset behavior, and
 
 ## Companion Skill
 
-During installation (step 04), bootstrap installs (default-on) [SKILL.md](./SKILL.md)
+During installation (step 04), bootstrap installs [SKILL.md](./SKILL.md)
 (plus the REA/drawio bundles) into each detected coding agent — without a menu
 (opt out via `--no-skill`/`--no-bundles`); only standalone interactive runs of
 step 04 show the bundle menu. These include two agent tool bundles: **REA** (reverse-engineering MCP +
@@ -142,5 +143,7 @@ See [REFERENCE.md § Database dump & restore](./REFERENCE.md#database-dump--rest
 | **[INSTALLATION.md](./INSTALLATION.md)** | Everyone | Install process, pipeline, flags, env vars, prerequisites, per-tool usage, monitoring, remote access, recovery, upgrade |
 | **[SKILL.md](./SKILL.md)** | Agents | Operational companion: install, upgrade, diagnose, key/model management, recovery |
 | **[REFERENCE.md](./REFERENCE.md)** | Everyone | Architecture, config, env vars, tool integration, repair guide, lifecycle |
+| **[TOOLS.md](./TOOLS.md)** | Everyone | The five-tool capability/limitation comparison (the shared backbone + the per-tool dimension tables) |
 | **[CHANGELOG.md](./CHANGELOG.md)** | Everyone | Version history |
 | **[AGENTS.md](./AGENTS.md)** | Contributors | Development rules, validation, commit conventions |
+| **[testing/README.md](./testing/README.md)** | Contributors | The sandbox lifecycle + the testing best practices |

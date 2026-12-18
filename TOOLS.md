@@ -4,8 +4,9 @@ What every coding tool in this stack can do — and what it cannot do in
 this deployment. All tools route through the LiteLLM gateway to Huawei
 MaaS, so several limits are shared.
 
-**Status**: all five sections verified (stage-3 reviews 3a–3d + the
-council doc review, 2026-12-15/18). Every claim traces to a probe, a
+**Status**: all five tool sections verified against the 2.5.0 stack
+(stage-3 reviews 3a–3d + the stage-4 script reviews + the council doc
+review, 2026-12-15/18). Every claim traces to a probe, a
 measurement, or official documentation.
 
 ## Shared backbone (applies to every tool)
