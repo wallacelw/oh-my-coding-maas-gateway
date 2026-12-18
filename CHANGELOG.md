@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.3] - 2026-12-19
+
+### codex 0.177.4 → 0.179.0 (the homologated bump)
+
+The lowest-risk of the four — two upstream minors of TUI features and
+sandbox hardening (symlink restriction preservation, retry approval
+separation), no config-schema changes for this stack.
+
+- **Verified on 0.179.0**: `codex exec` answers cleanly with **no
+  config warnings** (the `[agents] enabled = false` template key is
+  silent — the 0.177.4 `multi_agent` deprecation note updated); the
+  full validation **187/0/0** (D1-D4 incl. the Responses-API smoke
+  through the `use_chat_completions_api` bridge, H6 TOML parse);
+  03b re-run after the npm update (the council's gap — update.sh
+  does not re-apply codex config — closed by running it; idempotent,
+  VK reused).
+- Rollback: `npm install -g @openai/codex@0.177.4` (reproducible).
+
 ## [2.6.2] - 2026-12-19
 
 ### opencode 2.5.1 → 2.6.4 (the homologated bump)

@@ -124,7 +124,7 @@ everything the plugin adds is absent.
 
 ## Codex
 
-`codex-cli` 0.177.4 (npm) — sandboxed agentic coding, no bundles.
+`codex-cli` 0.179.0 (npm) — sandboxed agentic coding, no bundles.
 
 | Dimension | Detail |
 |---|---|

@@ -850,7 +850,8 @@ Why a custom provider:
 - `[agents] enabled = false` — subagent tools disabled because multi-agent
   mode sends `type: "namespace"` tools that Huawei MaaS rejects (only
   `type: "function"` is accepted). Replaces the deprecated
-  `[features].multi_agent = false` key (codex 0.177.4 warns on it).
+  `[features].multi_agent = false` key (warned on codex 0.177.4; the
+  `[agents]` form is silent on 0.179.0 — re-verified at the 2.6.3 bump).
 
 ### Bundles (skills + MCP servers)
 
