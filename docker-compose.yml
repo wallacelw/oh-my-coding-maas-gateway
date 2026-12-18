@@ -76,6 +76,11 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+      # start_period: postgres opening an EXISTING volume (WAL replay after a
+      # recreate, slow disks) can take longer than the 10×5s retry window —
+      # without this, compose declares the db unhealthy before it is ready
+      # (found by the 4d U2 merge-scenario sandbox on a volume-backed box).
+      start_period: 30s
     deploy:
       resources:
         limits:
