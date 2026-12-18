@@ -54,7 +54,7 @@ OPENCODE_MIN_VERSION="2.3.0"
 # homologates a drifted live install to them. pi's dev-managed installer
 # and self-updater deliver upstream latest — the one component where the
 # pin cannot be enforced by tooling (npm installs honor it).
-OPENCODE_VERSION="2.5.1"
+OPENCODE_VERSION="2.6.4"
 CODEX_VERSION="0.177.4"
 CLAUDE_CODE_VERSION="2.1.347"
 PI_VERSION="1.10.0"

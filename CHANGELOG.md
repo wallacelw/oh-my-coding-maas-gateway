@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.2] - 2026-12-19
+
+### opencode 2.5.1 → 2.6.4 (the homologated bump)
+
+The biggest of the four — and the one with known behavior changes
+already in hand from the 4d sandbox finding.
+
+- **The plugin-entry question, resolved**: 2.6.4 writes string-shaped
+  plugin entries, but it **reads the object-shaped entry** slim 3.0.9's
+  installer leaves in place — slim loads and functions fully on 2.6.4
+  (the 4d evidence only proved the write shape; the read path is now
+  proven live). No forced rewrite needed; B3's dual-shape check
+  accepts the surviving object form.
+- **Verified on 2.6.4**: slim's custom tools register (marketplace_*,
+  interview_submit_state, skill, execute); a real run through the
+  orchestrator preset (glm-5.3); the image path (a --file image run
+  answered, no 400 — the 2.5.1 modality fix holds); **the full council
+  flow** — three councillor seats dispatched (alpha/beta/gamma), the
+  synthesis agent run, unanimous consensus returned; and the full
+  validation 187/0/0.
+- **The plugin-SDK skew is unchanged**: 2.6.4 still bundles
+  @opencode-ai/plugin 1.17.13 (same as 2.5.1) — the 3a watch-item
+  holds as-is.
+- **The invocation note**: `opencode run --agent council` runs the
+  synthesizer directly (no seats — by design; the orchestrator
+  dispatches the seats per the council mode) — the correct smoke is
+  asking the orchestrator to run a council.
+- Rollback snapshot banked (the 2.5.1 configs); TOOLS.md's version
+  note and the skew watch-item carry the 2.6.4 state.
+
 ## [2.6.1] - 2026-12-19
 
 ### litellm 1.113.2 → 1.114.1 (the homologated bump)
