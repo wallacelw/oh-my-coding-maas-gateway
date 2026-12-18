@@ -149,8 +149,12 @@ everything the plugin adds is absent.
 
 ## Claude Code
 
-`claude` 2.1.347 — native Anthropic protocol end-to-end; the only tool
-with explicit prompt caching.
+`claude` 2.1.353 — native Anthropic protocol end-to-end; the only tool
+with explicit prompt caching. *(2.1.348–353 reviewed at the project
+2.6.4 bump: gateway-relevant upstream fixes — thinking-block replay
+behind gateways, "Prompt is too long" cascades, tool-call
+missing-parameter — plus the x-api-key→Bearer auth change on
+AUTH_TOKEN + custom-base-URL setups, transparent through LiteLLM.)*
 
 | Dimension | Detail |
 |---|---|
@@ -159,7 +163,7 @@ with explicit prompt caching.
 | Agents & delegation | **Subagents** — the client-side Explore/Agent tool works through the gateway; the `opus`/`sonnet`/`haiku` aliases are pinned via `ANTHROPIC_DEFAULT_*_MODEL` (required — unmapped aliases break subagents and background tasks on a gateway) |
 | Web search | **No** — Anthropic server-side only; `WebFetch` works for known URLs |
 | Image handling | deepseek: inline. glm: **400 + poisons later turns** — no per-model declaration (unlike opencode/codex/pi), and the refused image breaks subsequent requests until `/rewind` or `/clear`. Image work goes to deepseek |
-| Prompt caching | **Explicit — works** (verified end-to-end): system-block `cache_control` breakpoints survive the passthrough; MaaS honors them (≥ ~2,048-token prefixes); warm requests **~5× cheaper** ($0.006 vs $0.030 on the ~23k prefix) |
+| Prompt caching | **Explicit — works** (verified end-to-end; re-verified at the project 2.6.4 bump on claude 2.1.353 + litellm 1.114.1): system-block `cache_control` breakpoints survive the passthrough; MaaS honors them (≥ ~2,048-token prefixes); warm requests **~5× cheaper** ($0.0043 vs $0.0217 cold, 99.5% of the 15.4k prefix cache-read — the spend logs' `prompt_tokens` column aggregates cached tokens; the raw split is in the row's `metadata` jsonb) |
 | MCP & skills | No component-bundled set; external bundles (companion skill, REA, drawio) none by default — via 04; ~3.2k tokens when registered (compact presentation — vs ~195k for the same REA in codex) |
 | Compaction | Auto-compact (`context_management` beta) |
 | Sandbox | Permission prompts + bash controls |

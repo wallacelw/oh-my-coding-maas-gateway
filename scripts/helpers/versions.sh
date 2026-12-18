@@ -56,7 +56,7 @@ OPENCODE_MIN_VERSION="2.3.0"
 # pin cannot be enforced by tooling (npm installs honor it).
 OPENCODE_VERSION="2.6.4"
 CODEX_VERSION="0.179.0"
-CLAUDE_CODE_VERSION="2.1.347"
+CLAUDE_CODE_VERSION="2.1.353"
 PI_VERSION="1.10.0"
 
 # ── Repo file pin getters ────────────────────────────────────

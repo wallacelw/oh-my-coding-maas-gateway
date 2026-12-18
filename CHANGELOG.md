@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.4] - 2026-12-19
+
+### claude-code 2.1.347 → 2.1.353 (the homologated bump)
+
+The final unit — and the most gateway-relevant upstream batch of the
+four: 2.1.348 fixed thinking-block replay on non-Claude models behind
+gateways (our exact glm/deepseek passthrough shape) and beta-header
+403 loops; 2.1.352 fixed "Prompt is too long" cascades on gateways and
+tool-call missing-parameter behind gateways; 2.1.353 changed the auth
+header on ANTHROPIC_AUTH_TOKEN + custom-base-URL setups (x-api-key →
+Authorization: Bearer — transparent through LiteLLM, verified live).
+
+- **The crown-jewel re-verification**: prompt caching works through
+  the final claude + final litellm — the warm continued turn read
+  15,360 of its 15,440-token prefix (99.5%) at cache-read price
+  ($0.0043 vs $0.0217 cold — **5.05× cheaper**, reproducing the 3c
+  claim; MaaS's cache-read price is 18.6% of input, not Anthropic's
+  10%). Reading it: the spend logs' prompt_tokens COLUMN aggregates
+  cached tokens (the API cold-pair's input 31 + cache_read 5,184
+  logs as 5,215) — the raw split lives in each row's `metadata` jsonb
+  (`cache_read_input_tokens`, `prompt_tokens_details`).
+- **Verified on 2.1.353**: `claude -p` smokes clean (the Bearer-auth
+  change transparent); session memory across `--continue`; the model
+  anchors still recognized (03c re-run — sonnet→claude-glm-5.3,
+  haiku→claude-deepseek-v4.1-flash-1017); the full validation **187/0/0** (E1-E4).
+- **Upstream review note**: the plan's target was 2.1.352; upstream
+  moved to 2.1.353 during the sequence — the homologation design
+  absorbs this (the review covers what's current; 2.1.353's changelog
+  reviewed before the pin).
+- Rollback: `npm install -g @anthropic-ai/claude-code@2.1.347`.
+
 ## [2.6.3] - 2026-12-19
 
 ### codex 0.177.4 → 0.179.0 (the homologated bump)
