@@ -332,6 +332,7 @@ section above).
 | Flag | Effect |
 |------|--------|
 | `--force` | Regenerate all immutable secrets (for key rotation). Invalidates existing virtual keys. Keeps `DB_PASSWORD` when the postgres volume exists. |
+| `--dry-run` | Preview the write (fresh vs preserved secrets, the MaaS-key source, the VK records) — no `.env` written, no git hooks, no prerequisite installs. |
 
 ### `04_skills_mcps.sh`
 
@@ -569,6 +570,7 @@ are grouped into two categories:
 ./scripts/update.sh --all        # update all with updates available
 ./scripts/update.sh --dry-run    # show what would be updated, no changes
 ./scripts/update.sh --no-commit  # apply updates, leave the pin changes uncommitted for review
+./scripts/update.sh --selftest   # run the update decision-logic fixtures (no network, no updates)
 ```
 
 This does NOT touch passwords, API keys, or virtual keys — it updates

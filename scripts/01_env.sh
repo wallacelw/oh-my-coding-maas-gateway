@@ -54,8 +54,13 @@ log_step "Step 01 — Environment & secrets"
 [ "$DRY_RUN" = true ] && log_dim "DRY RUN — no .env will be written"
 
 # ── Prerequisites (system-level) ──
-prereq_ensure_apt "python3" python3 python3 "python3 is needed for .env generation and secret creation"
-prereq_ensure_apt "git"     git     git     "git is needed for repository operations"
+# Dry-run must be side-effect-free: never install packages (mirrors 02/03x).
+if [ "$DRY_RUN" = true ]; then
+  log_dim "Dry-run: skipping prerequisite installs"
+else
+  prereq_ensure_apt "python3" python3 python3 "python3 is needed for .env generation and secret creation"
+  prereq_ensure_apt "git"     git     git     "git is needed for repository operations"
+fi
 
 # ── Check env template exists ──
 if [ ! -f "$ENV_EXAMPLE" ]; then

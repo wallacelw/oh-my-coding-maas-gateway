@@ -212,8 +212,12 @@ prereq_ensure_docker() {
     # too (containers, WSL: PID 1 is not systemd) and fails there, so a
     # bare attempt is not enough: check the daemon after each and fall
     # through to the next method.
-    if command -v systemctl &>/dev/null; then
-      _prereq_sudo systemctl start docker 2>/dev/null || true
+    if command -v systemctl &>/dev/null && _prereq_sudo systemctl start docker 2>/dev/null; then
+      # systemctl claims success — give a slow start a moment before
+      # falling through (avoids a redundant service/dockerd attempt
+      # racing it).
+      local _s=0
+      while ! docker info &>/dev/null && [ "$_s" -lt 6 ]; do sleep 2; _s=$((_s + 2)); done
     fi
     if ! docker info &>/dev/null && command -v service &>/dev/null; then
       _prereq_sudo service docker start 2>/dev/null || true
@@ -221,8 +225,12 @@ prereq_ensure_docker() {
     if ! docker info &>/dev/null; then
       # Last resort: launch dockerd directly. nohup — the daemon must
       # survive the invoking shell (an init-less box has no service
-      # manager to own it).
-      _prereq_sudo sh -c 'nohup dockerd >/dev/null 2>&1 &'
+      # manager to own it). Log to a temp file so a failed start leaves
+      # a diagnosable trace instead of a generic error.
+      local _dlog
+      _dlog=$(mktemp 2>/dev/null) || _dlog="/tmp/dockerd.$$.log"
+      _prereq_sudo sh -c "nohup dockerd >'$_dlog' 2>&1 &"
+      _DOCKERD_LOG="$_dlog"
     fi
     # Wait for the daemon to accept connections (up to ~30s)
     local _waited=0
@@ -231,6 +239,11 @@ prereq_ensure_docker() {
       sleep 2
       _waited=$((_waited + 2))
     done
+    # Still down? Surface the dockerd trace if we launched it ourselves.
+    if ! docker info &>/dev/null && [ -n "${_DOCKERD_LOG:-}" ] && [ -s "$_DOCKERD_LOG" ]; then
+      log_dim "  dockerd output (tail):"
+      tail -5 "$_DOCKERD_LOG" 2>/dev/null | while IFS= read -r _dl; do log_dim "    $_dl"; done
+    fi
   fi
 
   # Final check

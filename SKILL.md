@@ -55,13 +55,13 @@ reference (purpose, domain, behavior), see [REFERENCE.md in the repo root — §
 | Script | Key flags |
 |--------|-----------|
 | `scripts/bootstrap.sh` | `--tool=`, `--virtual-key=`, `--api-key=`, `-y`/`--yes`, `--dry-run`, `--no-skill`, `--no-bundles` |
-| `scripts/update.sh` | `--check`, `--all`, `--dry-run`, `--no-commit` |
+| `scripts/update.sh` | `--check`, `--all`, `--dry-run`, `--no-commit`, `--selftest` |
 | `scripts/04_skills_mcps.sh` | `--yes`, `--dry-run`, `--no-skill`, `--no-rea`, `--no-drawio`, `--refresh-only`, `--strict`, `--skip-<tool>`, `--remove [--skill] [--rea] [--drawio] [--tool=LIST] [--purge]` |
 | `scripts/05_validate.sh` | `--litellm-only`, `--opencode-only`, `--codex-only`, `--claude-code-only`, `--pi-only`, `--skip-opencode`, `--skip-codex`, `--skip-claude-code`, `--skip-pi`, `--skip-bundles`, `--dry-run` |
 | `scripts/install-skill.sh` | `--name=`, `--source=`, `--dry-run` |
 | `scripts/uninstall.sh` | `--tool=`, `--docker`, `--repo`, `--all`, `--dry-run`, `--yes`, `--bundles` |
 | `scripts/02_litellm.sh` | `--routing-strategy=`, `--dry-run` |
-| `scripts/01_env.sh` | `--force` |
+| `scripts/01_env.sh` | `--force`, `--dry-run` |
 
 ## Services
 

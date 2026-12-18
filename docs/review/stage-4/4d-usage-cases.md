@@ -62,7 +62,8 @@ are reviewed follow-ups). Scope (~90 lines, no network):
   made with the flag, one was without)
 - `strip_v` / `version_differs` edge cases (v-prefixes)
 
-Exit 0/1 with a per-fixture ✓/✗ report (mirrors 03a --selftest).
+Exit 0 on pass, the failure count otherwise, with a per-fixture ✓/✗
+report (mirrors 03a --selftest).
 
 ## What the matrix must NOT do
 

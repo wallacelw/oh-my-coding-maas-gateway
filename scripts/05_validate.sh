@@ -763,9 +763,10 @@ elif [ "$RUN_OPENCODE" = true ]; then
     # ({package: "oh-my-opencode-slim@X.Y.Z"}). opencode 2.6.4+: plain
     # STRINGS ("oh-my-opencode-slim") — the version pin moves to the
     # package.json lockfile the installer writes (the 4d U2 sandbox found
-    # this). The installed VERSION is verified by B4's $schema check either
-    # way; this check asserts the plugin entry exists in either shape.
-    "oh-my-opencode-slim plugin installed (pinned or lockfile form)" '([.plugins[]? | select((type == "string" and startswith("oh-my-opencode-slim")) or ((.package? // "") | startswith("oh-my-opencode-slim")))] | length) > 0'
+    # this). Exact match on the bare name OR the pinned form — startswith
+    # alone would accept prefix-colliding impostors (oracle M2). The
+    # installed VERSION is verified by B4's $schema check either way.
+    "oh-my-opencode-slim plugin installed (pinned or lockfile form)" '([.plugins[]? | select((type == "string" and ((. == "oh-my-opencode-slim") or (. | startswith("oh-my-opencode-slim@")))) or (((.package? // "") == "oh-my-opencode-slim") or ((.package? // "") | startswith("oh-my-opencode-slim@"))))] | length) > 0'
     "explore agent disabled" '.agents.explore.disabled == true'
     "general agent disabled" '.agents.general.disabled == true'
     "websearch provider is tinyfish" '.websearch.provider == "tinyfish"'
