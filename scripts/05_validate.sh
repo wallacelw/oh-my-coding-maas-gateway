@@ -753,14 +753,19 @@ elif [ "$RUN_OPENCODE" = true ]; then
   # The check list — single source for both the present and absent paths:
   # the absent-path fail_n count derives from the array length (+1 perms),
   # so adding a check here can never drift the skip count.
-  SLIM_PIN="oh-my-opencode-slim@$(slim_version "$PROJECT_DIR")"
   B3_CHECKS=(
     "LiteLLM provider defined" '.provider.LiteLLM'
     "LiteLLM baseURL is 127.0.0.1:4000" '.provider.LiteLLM.options.baseURL == "http://127.0.0.1:4000"'
     "LiteLLM apiKey set" '.provider.LiteLLM.options.apiKey'
     "LiteLLM apiKey starts with sk-" '(.provider.LiteLLM.options.apiKey | startswith("sk-"))'
     "LiteLLM has $MODEL_COUNT+ models" ".provider.LiteLLM.models | keys | length >= $MODEL_COUNT"
-    "oh-my-opencode-slim plugin (version-pinned)" "([.plugins[]? | select(.package? == \"$SLIM_PIN\")] | length) > 0"
+    # opencode <= 2.5.x: the slim installer writes the version-pinned entry
+    # ("oh-my-opencode-slim@X.Y.Z"). opencode 2.6.4+: the bare package name —
+    # the version pin moves to the package.json lockfile the installer writes
+    # (the 4d U2 sandbox found this). The installed VERSION is verified by
+    # B4's $schema check either way; this check asserts the plugin entry
+    # exists in either form.
+    "oh-my-opencode-slim plugin installed (pinned or lockfile form)" "([.plugins[]? | select((.package? // \"\") | startswith(\"oh-my-opencode-slim\"))] | length) > 0"
     "explore agent disabled" '.agents.explore.disabled == true'
     "general agent disabled" '.agents.general.disabled == true'
     "websearch provider is tinyfish" '.websearch.provider == "tinyfish"'
