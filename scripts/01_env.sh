@@ -41,14 +41,17 @@ generate_master_key() { echo "sk-$(generate_secret)"; }
 
 # ── Parse args ──
 FORCE=false
+DRY_RUN=false
 for arg in "$@"; do
   case "$arg" in
-    --force) FORCE=true ;;
-    *) log_error "Usage: $0 [--force]"; exit 1 ;;
+    --force)    FORCE=true ;;
+    --dry-run)  DRY_RUN=true ;;
+    *) log_error "Usage: $0 [--force] [--dry-run]"; exit 1 ;;
   esac
 done
 
 log_step "Step 01 — Environment & secrets"
+[ "$DRY_RUN" = true ] && log_dim "DRY RUN — no .env will be written"
 
 # ── Prerequisites (system-level) ──
 prereq_ensure_apt "python3" python3 python3 "python3 is needed for .env generation and secret creation"
@@ -208,7 +211,7 @@ if [ "$IS_FRESH" = true ]; then
     log_warn "Regenerating all secrets (--force). Existing virtual keys will be invalidated."
   fi
 
-  if [ "${AUTO_YES:-false}" = true ]; then
+  if [ "${AUTO_YES:-false}" = true ] || [ "$DRY_RUN" = true ]; then
     # Non-interactive: use auto-generated defaults
     log_step "Secret configuration"
     MASTER_KEY="$AUTO_MASTER_KEY"
@@ -260,6 +263,9 @@ if [ -n "$MAAS_API_KEY" ]; then
 elif [ -n "$EXISTING_MAAS_KEY" ]; then
   MAAS_API_KEY="$EXISTING_MAAS_KEY"
   log_ok "HUAWEI_MAAS_API_KEY preserved from existing .env"
+elif [ "$DRY_RUN" = true ]; then
+  log_dim "Dry-run: would require a Huawei MaaS API key (env var, existing .env, or interactive prompt)"
+  MAAS_API_KEY="sk-dryrun-placeholder"
 elif [ "${AUTO_YES:-false}" = true ]; then
   log_error "HUAWEI_MAAS_API_KEY is required. Set it as an env var (HUAWEI_MAAS_API_KEY=...) or run interactively to be prompted."
   exit 1
@@ -309,6 +315,15 @@ if [ "$ERRORS" -gt 0 ]; then
 fi
 
 # ── Write .env ──
+# Dry-run: preview and stop — no temp file, no write, no git hooks.
+if [ "$DRY_RUN" = true ]; then
+  echo ""
+  log_ok "Dry-run: would write $ENV_FILE (chmod 600) and configure git hooks"
+  log_dim "  Secrets: $([ "$IS_FRESH" = true ] && echo 'freshly generated' || echo 'preserved from existing .env')"
+  log_dim "  Virtual-key records: $([ -f "$ENV_FILE" ] && echo 'preserved' || echo 'empty until the 03x scripts run')"
+  exit 0
+fi
+
 # Validate secrets don't contain newlines (would corrupt heredoc)
 for secret_var in MASTER_KEY SALT_KEY DB_PASSWORD UI_USERNAME UI_PASSWORD; do
   if [[ "${!secret_var}" == *$'\n'* ]]; then
