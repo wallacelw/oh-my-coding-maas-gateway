@@ -80,6 +80,61 @@ Per case: the exact commands, exit codes, and the key output lines,
 recorded in this dossier's §Results at gate time. The DinD cases log
 their full transcripts to `/tmp/opencode/4d-sandbox/`.
 
+## Results (2026-12-18 — all 9 cases executed)
+
+| # | Case | Result |
+|---|---|---|
+| U1 | Fresh install @ main 1.36.4 (sandbox) | **PASS** — the complete old-release pipeline from scratch (curl\|bash → clone → 01–05): 4 containers running, .env + all 4 tool configs; passed in 6 consecutive lifecycle runs |
+| U2 | The real merge scenario (sandbox) | **PASS** — the branch upgrade over the 1.36.4 state: the .env var-set delta exactly the expected (4 VK records added, the legacy multi-key var dropped); all values preserved; the config migrations landed; **201/0/2 out of 203 validation inside the sandbox** (the 2 warns: the transient health probe + the H5 freshness artifact from VK recording — both documented) |
+| U3 | Full uninstall (sandbox) | **PASS** — `--all --yes`: containers/volumes/images down, configs/binaries/skills/shared-dirs gone, the post-state verified clean (0 litellm containers, 0 tool configs, the shared REA dir gone); 6 consecutive passes |
+| U4 | Idempotent re-run (live) | **PASS** — 01 preserves secrets; 02 config unchanged; **all four keys reused from .env** (not re-minted); 04 nothing to refresh; 05 at baseline |
+| U5 | Update machinery + --selftest | **PASS** — the 15-fixture selftest (version_differs edges, bundle-pin never-updatable, the reorder ±opencode, the floor guard ×4, --no-commit gating against a scratch repo); --check renders (4 pending updates recorded as post-merge follow-ups) |
+| U6 | Per-tool uninstall previews | **PASS** — opencode 20, codex 10, claude 9, pi 12 removals previewed; no side effects |
+| U7 | Dry-run everywhere | **PASS** — all 12 invocations exit 0, side-effect-free. **Finding fixed: 01_env was the only script without --dry-run** (its parser rejected the flag) — added (previews the write, uses auto values in the fresh path, writes nothing) |
+| U8 | Interactive vs non-interactive | **PASS** — non-interactive throughout (AUTO_YES); 2 pty-driven flows via `script(1)`: 04's remove menu parsed a `2,3` multi-select (nothing installed → clean exit 0); uninstall's confirm declined → abort, exit 0 |
+| U9 | The --skip flags | **PASS** — each `--skip-*` scopes exactly its section: 129/174/171/165/168 checks (full = 185); 04/bootstrap scoping verified via dry-runs |
+
+### The matrix's finds — 4 real defects found and fixed
+
+1. **prereq_ensure_docker on systemd-less systems** (`741feec`): the
+   U1 sandbox caught `systemctl start docker` failing on a container
+   (systemctl exists without systemd as PID 1) with no fall-through —
+   the daemon never started and the install died. Fixed: verify the
+   daemon after each method, fall through (systemctl → service →
+   nohup'd dockerd), wait up to 30s. Verified in isolation.
+2. **The db healthcheck had no start_period** (`311fe0c`): db was the
+   only service without one (litellm 40s, prometheus 10s, grafana
+   20s); postgres opening an existing volume (WAL replay) could
+   exceed the 10×5s retry window → "unhealthy" → the stack fails on
+   the upgrade path. Fixed: `start_period: 30s`.
+3. **01_env had no --dry-run** (`896d880`): the only script without
+   one. Fixed (preview + auto values + no write).
+4. **opencode 2.6.4 changes the slim plugin-entry format**
+   (`9a3485d` + `efa32c1`): the U2 full validation caught the pin
+   check failing; the plugins probe showed 2.6.4 writes plain-string
+   entries (`["oh-my-opencode-slim"]`) where ≤2.5.x writes objects
+   (`{package: "oh-my-opencode-slim@3.0.9"}`) — the version pin moves
+   to the package.json lockfile. **Any fresh install at HEAD (the
+   curl installer delivers 2.6.4) failed this check**; the live box
+   only passed because it holds 2.5.1. Fixed: the check accepts both
+   shapes (verified against all 4 cases: object ✓, string ✓,
+   unrelated ✗, empty ✗); the version itself stays verified by B4's
+   shape-independent $schema check. **This finding is also key
+   evidence for the pending opencode 2.6.4 update review** (post-merge
+   follow-up).
+
+### Sandbox infrastructure learnings (recorded for reproducibility)
+
+The DinD pattern that works: a privileged `ubuntu:24.04` container
+with `-v dind-storage:/var/lib/docker` (a named volume — overlay-on-
+overlay whiteout failures without it) and `--cgroupns=host` (the
+cgroupv2 domain-controllers failure without it); the pipeline's own
+`prereq_ensure_docker` installs Docker inside; the daemon pre-started
+for main-era code (the branch's fix delivers itself in U2). Disk:
+the lifecycle needs ~8GB (two full image sets + npm globals) — the
+host was at 92% and had to be pruned (65GB reclaimed; all active
+containers kept their images). Transcripts: /tmp/opencode/4d/.
+
 ## Validation plan (after approval)
 
 1. Build `--selftest`; run it (all fixtures pass).
