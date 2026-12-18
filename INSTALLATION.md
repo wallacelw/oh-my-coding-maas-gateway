@@ -279,10 +279,11 @@ Skill locations:
 
 Validates all installed components in sections A–H:
 `.env` completeness, Docker services, LiteLLM health + config, Prometheus +
-Grafana, each tool's config + API smoke test, and (section H) agent tool
+Grafana, each tool's config + API smoke test, cross-tool key isolation
+(section G), and (section H) agent tool
 bundles — Node version used by MCP registrations, REA + drawio registrations
 per tool, bundle skills, config permissions, TOML parse, and `rea doctor`.
-Absent bundles warn (optional); installed-but-broken bundles fail.
+Absent bundles are notes (optional — the lean default); installed-but-broken bundles fail.
 Supports `--dry-run`,
 `--litellm-only`/`--opencode-only`/`--codex-only`/`--claude-code-only`/`--pi-only`
 (scoped), `--skip-opencode`/`--skip-codex`/`--skip-claude-code`/`--skip-pi`
@@ -673,8 +674,8 @@ pi
 
 ### Monitoring
 
-- **Grafana:** `http://127.0.0.1:3000` — 44-panel dashboard (7 row headers +
-  37 visualization panels). Login: admin / your Grafana password from .env.
+- **Grafana:** `http://127.0.0.1:3000` — 43-panel dashboard (7 row headers +
+  36 visualization panels). Login: admin / your Grafana password from .env.
   7 sections: At-a-glance, Errors & Health, Rate Limits & Capacity, Latency,
   Tokens, Cache, Cost & Budget. Time window selectable (default 1h).
 - **LiteLLM Admin UI:** `http://127.0.0.1:4000/ui` — view deployments, virtual

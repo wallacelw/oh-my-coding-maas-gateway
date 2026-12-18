@@ -33,7 +33,7 @@ Pi), see **[TOOLS.md](./TOOLS.md)**.
 | `LITELLM_UI_USERNAME` / `LITELLM_UI_PASSWORD` | User (one-time, via `/user/update`) | LiteLLM Admin UI login (DB-backed account; env-credential login disabled) | Email + strong password | Low — rotate via UI `/user/password/change` |
 | `LITELLM_DISABLE_NO_REDIS_WARNING` | `docker-compose.yml` (fixed `true`) | LiteLLM container | `true` or unset | None — suppresses no-Redis banner for single-worker setup |
 
-**Virtual keys (stored in tool config files, not `.env`):**
+**Virtual keys (stored in tool config files and recorded in `.env` — the credential record):**
 
 | Key | Minted by | Stored in | Tied to |
 |-----|-----------|-----------|---------|
@@ -47,7 +47,7 @@ Pi), see **[TOOLS.md](./TOOLS.md)**.
 - Single upstream key: `HUAWEI_MAAS_API_KEY` is the only MaaS key. The
   upstream rate-limit pool is per account per model — additional keys do
   not multiply quota (verified empirically; see
-  `docs/review/stage-1/1a-deployments.md`), so the multi-key vars
+  `docs/review/archive/stage-1/1a-deployments.md`), so the multi-key vars
   (`HUAWEI_MAAS_API_KEY_COUNT`, `HUAWEI_MAAS_API_KEY_0..N`) are gone.
   Stale lines in an existing `.env` are dropped by the next `01_env.sh`
   run and flagged by `05_validate.sh`.
@@ -85,7 +85,7 @@ Pi), see **[TOOLS.md](./TOOLS.md)**.
 | Chat Completions | `http://127.0.0.1:4000/v1/chat/completions` | Virtual key |
 | Responses API | `http://127.0.0.1:4000/v1/responses` | Virtual key |
 | Anthropic Messages | `http://127.0.0.1:4000/v1/messages` | Virtual key |
-| Admin UI | `http://127.0.0.1:4000/ui` | Admin account (`LITELLM_UI_USERNAME` + `LITELLM_UI_PASSWORD`) |
+| Admin UI | `http://127.0.0.1:4000/ui` | Admin account (DB-backed; credentials recorded as `LITELLM_UI_USERNAME`/`LITELLM_UI_PASSWORD`; env-credential login disabled) |
 | Liveness | `http://127.0.0.1:4000/health/liveliness` | None |
 | Health | `http://127.0.0.1:4000/health` | Master key |
 | Metrics | `http://127.0.0.1:4000/metrics` | None (Prometheus format) |
@@ -146,7 +146,7 @@ Pi), see **[TOOLS.md](./TOOLS.md)**.
 | `deepseek-v4.1-flash-1017` | 1M/384K | 100 | $0.300 / $1.200 × 10⁻⁶ | $0.006 × 10⁻⁶ | ✓ |
 
 RPM/TPM are per **account** per model (one shared pool — verified
-empirically; see `docs/review/stage-1/1a-deployments.md`), with a 4 QPS
+empirically; see `docs/review/archive/stage-1/1a-deployments.md`), with a 4 QPS
 burst cap on top.
 
 **Pricing notes:**
@@ -377,7 +377,7 @@ the `anthropic/` handler to Huawei's Anthropic-compatible endpoint) but
 visually misleading. The per-model `model_info.logo_url` (Huawei logo) is
 the supported override and is set on all four deployments; the prefix text
 itself is not config-changeable (only a custom UI build could relabel it —
-deliberately not pursued; see `docs/review/stage-1/1c-ui-info.md`).
+deliberately not pursued; see `docs/review/archive/stage-1/1c-ui-info.md`).
 
 ### OpenAI Bridge
 
@@ -393,7 +393,7 @@ deployment — there is no cross-deployment spreading, and the strategy is
 `simple-shuffle` (LiteLLM's default): **the upstream is the rate-limit
 enforcer**. Huawei enforces **one RPM/TPM pool per model per account** —
 shared across all keys, sub-accounts, and endpoints (verified empirically;
-see `docs/review/stage-1/1a-deployments.md`) — plus a 4 QPS burst cap and
+see `docs/review/archive/stage-1/1a-deployments.md`) — plus a 4 QPS burst cap and
 stability protection (`ModelArts.81111`) that engages on 429 storms.
 
 Total deployments: 2 models × 2 formats = 4.
@@ -595,7 +595,7 @@ dashboard's ad-hoc filter variable re-filters every panel without
 touching queries.
 
 **Metric families** (semantics verified against the v1.113.2 source in
-the 2b review — `docs/review/stage-2/2b-grafana-dashboard.md`):
+the 2b review — `docs/review/archive/stage-2/2b-grafana-dashboard.md`):
 
 | Family | What it measures | Key labels |
 |--------|------------------|------------|
@@ -730,7 +730,7 @@ glm-5.3, gamma = deepseek-v4.1-flash-1017 (all `high`).
 > returned to its primary, and it often landed on an equally rate-limited
 > model. With fallback disabled, agents always run on their primary model.
 > The upstream enforces the per-account-per-model pool (verified
-> empirically — see `docs/review/stage-1/1a-deployments.md`): over-pool
+> empirically — see `docs/review/archive/stage-1/1a-deployments.md`): over-pool
 > traffic gets a clean HTTP 429 after the router's 2 retries, and the lone
 > deployment is never benched for 429s (LiteLLM's lone-deployment
 > protection), so opencode re-attempts with growing backoff against a

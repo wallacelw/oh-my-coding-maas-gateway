@@ -65,6 +65,10 @@ measurement, or official documentation.
 ## opencode + slim — the primary tool
 
 `opencode` 2.5.1 + `oh-my-opencode-slim` 3.0.9 — the full 8-agent setup.
+*(2.5.1 is the reviewed, live-stack version; a fresh install currently
+pulls 2.6.4 — the pending update, which needs its own review: it
+changes the plugin-entry format to strings; see testing/README.md's
+track record.)*
 
 | Dimension | Detail |
 |---|---|

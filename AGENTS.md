@@ -360,8 +360,10 @@ configs/prometheus/ — Prometheus config
 configs/grafana/   — Grafana dashboards and provisioning
 configs/opencode/  — opencode + slim plugin templates
 configs/codex/     — Codex CLI config template + model catalog
-configs/claude-code/ — Claude Code CLI .env template
-root              — INSTALLATION.md, SKILL.md, REFERENCE.md, README.md, CHANGELOG.md, AGENTS.md
+root              — INSTALLATION.md, SKILL.md, REFERENCE.md, README.md,
+                   TOOLS.md, CHANGELOG.md, AGENTS.md
+docs/review/      — the pre-merge review effort: plan.md (the gate log,
+                   the canonical summary) + archive/stage-N/ (the dossiers)
 ```
 
 ## When Unsure

@@ -31,7 +31,7 @@
 # Limits per official MaaS model list (support.huaweicloud.com/model-list-maas):
 # RPM 100, TPM 2,000,000 — per ACCOUNT per model, NOT per key: all keys,
 # sub-accounts, and endpoints share one pool per model (verified empirically
-# 2026-12-11 — docs/review/stage-1/1a-deployments.md §2b). A 4 QPS burst cap
+# 2026-12-11 — docs/review/archive/stage-1/1a-deployments.md §2b). A 4 QPS burst cap
 # and stability protection (ModelArts.81111) apply on top. Each deployment
 # declares the full account pool; a model's 2 deployments (OpenAI + Anthropic
 # formats) share it — simultaneous max use of both formats can exceed the

@@ -9,7 +9,7 @@ endpoints, and Prometheus + Grafana observability.
 ## What Is This?
 
 A self-hosted gateway that sits between your coding tools and Huawei ModelArts
-MaaS, giving you load balancing, virtual keys, budget tracking, and
+MaaS, giving you per-tool virtual keys, budget tracking, and
 observability — all through a single local proxy.
 
 ```
@@ -21,7 +21,7 @@ observability — all through a single local proxy.
   Claude Code ──→ /v1/messages         ──→ anthropic/ provider ──→ MaaS Anthropic endpoint
   Pi agent    ──→ /v1/chat/completions ──→ huawei_maas/ provider    ──→ MaaS OpenAI endpoint
 
-  LiteLLM: load-balances across N MaaS keys · PostgreSQL (internal :5432, not published)
+  LiteLLM: routes to the single MaaS key per model · PostgreSQL (internal :5432, not published)
   Observability: LiteLLM ──/metrics──→ Prometheus (:9090) ──→ Grafana (:3000)
 ```
 
