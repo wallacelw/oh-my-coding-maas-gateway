@@ -208,14 +208,29 @@ prereq_ensure_docker() {
   # Start daemon if not running
   if ! docker info &>/dev/null; then
     log_info "Starting Docker daemon — containers cannot run without it"
+    # Try each method and VERIFY — systemctl exists on systemd-less systems
+    # too (containers, WSL: PID 1 is not systemd) and fails there, so a
+    # bare attempt is not enough: check the daemon after each and fall
+    # through to the next method.
     if command -v systemctl &>/dev/null; then
-      _prereq_sudo systemctl start docker
-    elif command -v service &>/dev/null; then
-      _prereq_sudo service docker start
-    else
-      _prereq_sudo dockerd &>/dev/null &
+      _prereq_sudo systemctl start docker 2>/dev/null || true
     fi
-    sleep 3
+    if ! docker info &>/dev/null && command -v service &>/dev/null; then
+      _prereq_sudo service docker start 2>/dev/null || true
+    fi
+    if ! docker info &>/dev/null; then
+      # Last resort: launch dockerd directly. nohup — the daemon must
+      # survive the invoking shell (an init-less box has no service
+      # manager to own it).
+      _prereq_sudo sh -c 'nohup dockerd >/dev/null 2>&1 &'
+    fi
+    # Wait for the daemon to accept connections (up to ~30s)
+    local _waited=0
+    while ! docker info &>/dev/null; do
+      [ "$_waited" -ge 30 ] && break
+      sleep 2
+      _waited=$((_waited + 2))
+    done
   fi
 
   # Final check
