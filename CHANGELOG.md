@@ -63,6 +63,15 @@ a three-seat council review.
   string-shaped plugin entries broke the slim pin check — any fresh
   install at HEAD failed it** (fixed for both shapes; key evidence
   for the pending 2.6.4 update review).
+- **Stage 5 (the pre-merge additions)**: **testing/** — the DinD sandbox
+  lifecycle preserved as a permanent asset (`sandbox-lifecycle.sh`,
+  parameterized --from/--to/--tools/--keep, + the best-practices README
+  with the three testing layers and the nine practices earned by real
+  4d failures); the full documentation review against 2.5.0 (nine
+  findings fixed: the README's multi-key-era claims, the panel count,
+  the archive paths, the virtual-keys header, the Admin-UI wording,
+  the AGENTS.md structure); the docs/review dossiers archived under
+  `archive/stage-N/` with plan.md as the canonical summary.
 - **Post-merge follow-ups recorded** (each with its own review):
   opencode 2.6.4, codex 0.179.0, claude-code 2.1.352, litellm 1.114.0
   — via update.sh.

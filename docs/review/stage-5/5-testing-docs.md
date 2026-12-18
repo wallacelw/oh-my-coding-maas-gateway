@@ -1,7 +1,7 @@
 # Stage 5 — The testing mechanism + the documentation review (dossier)
 
-Status: **FOR REVIEW — gate 5 (validated, awaiting the user gate)**
-Built: 2026-12-18 · branch `opencode-v2` @ `1912a07` (dossier) → `79ecbab` + `45bc699` (implementation)
+Status: **CLOSED — gate approved 2026-12-19** (the pre-merge additions)
+Built: 2026-12-18/19 · branch `opencode-v2` @ `1912a07` (dossier) → `79ecbab` + `45bc699` → `51754e9` (validated)
 Scope: two parts, both user-directed pre-merge additions:
 **(A)** a new `testing/` folder preserving the DinD sandbox mechanism
 and its best practices; **(B)** a full documentation review + the
