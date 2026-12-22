@@ -60,12 +60,12 @@ Pi), see **[TOOLS.md](./TOOLS.md)**.
 
   opencode    ──→ /v1/chat/completions ──→ huawei_maas/ provider    ──→ /openai/v1/chat/completions
   Codex CLI   ──→ /v1/responses        ──→ huawei_maas/ provider    ──→ /openai/v1/chat/completions
-  Claude Code ──→ /v1/messages         ──→ anthropic/ provider ──→ /anthropic/v1/messages
+  Claude Code ──→ /v1/messages         ──→ custom_openai/ provider ──→ /anthropic/v1/messages
   Pi agent    ──→ /v1/chat/completions ──→ huawei_maas/ provider    ──→ /openai/v1/chat/completions
 
   opencode: 8 agents, 2 presets (LiteLLM-Default default)
   Codex CLI: Responses API bridged to Chat Completions by LiteLLM
-  Claude Code: Anthropic Messages API forwarded to MaaS Anthropic endpoint
+  Claude Code: Anthropic Messages API via the custom_openai/ native passthrough
   Pi agent: OpenAI Chat Completions API, all models from models.sh
 
   Each tool: separate virtual key (sk-...) · unlimited budget · all models
@@ -112,7 +112,7 @@ Pi), see **[TOOLS.md](./TOOLS.md)**.
 | Endpoint | URL | Auth |
 |----------|-----|------|
 | MaaS OpenAI-compatible | `https://api-ap-southeast-1.modelarts-maas.com/openai/v1/chat/completions` | MaaS API key (`Authorization: Bearer`) |
-| MaaS Anthropic-compatible | `https://api-ap-southeast-1.modelarts-maas.com/anthropic/v1/messages` | MaaS API key (`x-api-key` header) |
+| MaaS Anthropic-compatible | `https://api-ap-southeast-1.modelarts-maas.com/anthropic/v1/messages` | MaaS API key (`x-api-key` or `Authorization: Bearer` — both official; this stack sends Bearer) |
 
 ### Scripts
 
@@ -342,14 +342,18 @@ Two provider types, each pointing to a different Huawei MaaS endpoint:
   no pricing/limits `model_info` — only the display `logo_url`. The upstream
   endpoint is `HUAWEI_MAAS_API_BASE`, authenticated
   with `HUAWEI_MAAS_API_KEY`.
-- **Anthropic format** — routes to the custom `anthropic/` provider, which
-  LiteLLM does not know, so each deployment carries manual `model_info`
-  (pricing, limits, capability flags, off-peak).
+- **Anthropic format** — routes to the `custom_openai/` provider with the
+  native `/v1/messages` passthrough opted in via `supported_endpoints`: the
+  Anthropic request body reaches MaaS's documented anthropic endpoint
+  unchanged (`cache_control` breakpoints survive → Claude Code prompt
+  caching works). LiteLLM does not know this provider, so each deployment
+  carries manual `model_info` (pricing, limits, capability flags,
+  off-peak).
 
 | Provider | Prefix | MaaS Endpoint | Auth Header | Used by |
 |----------|--------|---------------|-------------|---------|
 | OpenAI | `huawei_maas/` | `/openai/v1/chat/completions` | `Authorization: Bearer` | opencode, Codex CLI |
-| Anthropic | `anthropic/` | `/anthropic/v1/messages` | `x-api-key` | Claude Code CLI |
+| Anthropic | `custom_openai/` | `/anthropic/v1/messages` | `Authorization: Bearer` | Claude Code CLI |
 
 ### Dual-Format Deployments
 
@@ -370,14 +374,16 @@ deployments use `custom_openai/` + `model_info.supported_endpoints`
 Anthropic body is forwarded unchanged to MaaS's anthropic endpoint
 (`cache_control` breakpoints survive → Claude Code prompt caching works).
 
-**Provider display note** (1c review): the Admin UI derives each model's
-provider icon and text from the `litellm_params.model` prefix, so the
-`claude-*` rows read `anthropic/…` — technically accurate (they route via
-the `anthropic/` handler to Huawei's Anthropic-compatible endpoint) but
-visually misleading. The per-model `model_info.logo_url` (Huawei logo) is
-the supported override and is set on all four deployments; the prefix text
-itself is not config-changeable (only a custom UI build could relabel it —
-deliberately not pursued; see `docs/review/archive/stage-1/1c-ui-info.md`).
+**Provider display note** (re-verified at the 2.6.5 polish pass): the Admin
+UI derives each model's provider icon and text from the
+`litellm_params.model` prefix, so the `claude-*` rows read
+`custom_openai/…` — accurate (they route via the `custom_openai/`
+provider's native `/v1/messages` passthrough to Huawei's Anthropic
+endpoint) but generic. The per-model `model_info.logo_url` (Huawei logo)
+is the supported override and is set on all four deployments; the prefix
+text itself is not config-changeable (only a custom UI build could relabel
+it — deliberately not pursued; see
+`docs/review/archive/stage-1/1c-ui-info.md`).
 
 ### OpenAI Bridge
 
@@ -438,9 +444,9 @@ Response caching is not enabled: exact-match caches key on the whole
 request hash (any conversation change is a miss — useless for coding
 agents), and semantic caching is documented to replay stale responses on
 agentic traffic (tool-call loops). The savings layer that fires for
-coding agents is provider-side prompt caching (stable prefix →
-`cache_read` at ~10% of input price), already active and priced
-correctly.
+coding agents is provider-side prompt caching (stable prefix → `cache_read` at
+18.6% of input price for glm, ~2% for deepseek — see TOOLS.md), already
+active and priced correctly.
 
 **Add Redis when any of these fires** (each maps to a documented
 failure without it):
@@ -463,7 +469,7 @@ Reviewed and skipped with reasoning (1e/1f dossiers):
 - **Rust `/v1/messages` fast-path** (`LITELLM_RUST_FIRST`) — serves only
   `/v1/messages` (our traffic is `/chat/completions`); its admission rule
   requires Anthropic/Azure/Bedrock/Vertex providers, ambiguous for our
-  custom `anthropic/`-prefixed Huawei deployments. Zero value + risk.
+  `custom_openai/`-prefixed Huawei deployments. Zero value + risk.
 - **`proxy_batch_write_at`** — default 10 s is fine at ~3K
   requests/day; graceful shutdown flushes the buffer.
 - **`/model/deprecations`** as a check — empty for `huawei_maas` models
@@ -480,7 +486,7 @@ Reviewed and skipped with reasoning (1e/1f dossiers):
 ### model_info
 
 The Anthropic-format (`claude-*`) passthrough deployments carry manual
-`model_info` — LiteLLM has no `anthropic/<model>` cost-map entry, so pricing,
+`model_info` — LiteLLM has no `custom_openai/<model>` cost-map entry, so pricing,
 limits, capability flags, and off-peak rates must be declared. The
 OpenAI-format deployments use the native `huawei_maas/` cost map for all of
 that; their `model_info` carries only the display `logo_url`. The fields
@@ -488,7 +494,7 @@ below describe the manual block:
 
 | Field | Purpose |
 |-------|---------|
-| `logo_url` | Display-only: per-model provider-icon override in the Admin UI (preferred over the prefix-derived icon — `huawei_maas` ships no icon, and the `anthropic/` prefix would otherwise render an Anthropic icon) |
+| `logo_url` | Display-only: per-model provider-icon override in the Admin UI (preferred over the prefix-derived icon — `huawei_maas` and `custom_openai` ship no icon, so the prefix-derived one is generic) |
 | `max_tokens` | Max output tokens (LiteLLM cost-map semantics — mirrors the native `huawei_maas/*` rows; not the context window) |
 | `max_input_tokens` | Input token limit (the context window) |
 | `max_output_tokens` | Output token limit |

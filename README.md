@@ -18,7 +18,7 @@ observability — all through a single local proxy.
 
   opencode    ──→ /v1/chat/completions ──→ huawei_maas/ provider    ──→ MaaS OpenAI endpoint
   Codex CLI   ──→ /v1/responses        ──→ huawei_maas/ provider    ──→ MaaS OpenAI endpoint
-  Claude Code ──→ /v1/messages         ──→ anthropic/ provider ──→ MaaS Anthropic endpoint
+  Claude Code ──→ /v1/messages         ──→ custom_openai/ provider ──→ MaaS Anthropic endpoint
   Pi agent    ──→ /v1/chat/completions ──→ huawei_maas/ provider    ──→ MaaS OpenAI endpoint
 
   LiteLLM: routes to the single MaaS key per model · PostgreSQL (internal :5432, not published)
