@@ -5,6 +5,71 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.5] - 2026-12-22
+
+### The council polish pass — staleness swept, three units, one batch
+
+A three-seat council review (validator+scripts / docs / configs+compose,
+synthesized) of the post-2.6.4 repo for staleness and polish. Verdict:
+strong shape, but don't freeze unchanged — 10 fix-now items, delivered
+as three units. No HIGH code defect; the validator's bookkeeping is
+structurally drift-proof; the compose/env contract coherent.
+
+- **Unit A — scripts safety/security** (`27152e2`): the empty-array
+  class closed (bash 4.2/4.3 — the advertised floor — treats an empty
+  `"${ARR[@]}"` under `set -u` as unbound, killing the default flagless
+  install at step 03a; the three bootstrap call sites get the guarded
+  idiom, plus two same-class edges — empty `--tool=` now rejected at
+  parse time in bootstrap/uninstall, the uninstall nums loop guarded);
+  the two virtual-key-bearing URLs moved into curl `--config -`
+  heredocs (VKs no longer in the process list); OPENCODE_MIN_VERSION
+  lifted 2.3.0 → 2.4.3 (slim 3.0.9's real engines.opencode floor,
+  verified live) with six doc references synced. Proven on bash 4.3;
+  oracle swept all 57 array expansions and every secret-bearing call —
+  the class is fully closed.
+- **Unit B — docs provider-semantics consolidation** (`0557d5f`):
+  REFERENCE.md still described the retired pre-3c `anthropic/`
+  provider design in six places — rewritten to the live mechanism
+  (`custom_openai/` + native `/v1/messages` passthrough, Bearer auth),
+  both architecture diagrams fixed (alignment preserved), the display
+  note re-verified live via /model/info, the cache price corrected
+  (~10% → 18.6% glm / ~2% deepseek), three stragglers swept, and the
+  MaaS-upstream auth row now states both official headers.
+- **Unit C — dashboard recalibration** (this commit): the two headline
+  capacity panels were calibrated to the retired 3-key topology —
+  red at 600 RPM / 12M TPM vs the real single-key ceiling of 200 RPM /
+  4M TPM, staying green ~3× past the actual 429 threshold. Now
+  yellow/red at 140/200 RPM and 2.8M/4M TPM (70%/100% of the real
+  per-account-per-model pool: 100 RPM / 2M TPM × 2 models); five
+  mutually-inconsistent multi-key tooltips rewritten to the single-key
+  facts (4 deployments = 2 models × 2 wire formats; claude-* aliases
+  share the pools); two cache-price descriptions corrected to 18.6% /
+  ~2%. Live-verified through Grafana's API after the provisioning
+  reload.
+
+Validation: 187/0/0 after each unit; update.sh --selftest 19 fixtures;
+bash 4.3 class proof; the Grafana API propagation check. Fresh-oracle
+passes on Units A and C; Unit B doc-only per AGENTS.md. Unit C's
+oracle caught one more multi-key relic the sweep missed (panel 29's
+"adding API keys" remediation advice — adds zero capacity under the
+per-account pool) plus two "every key"→"every deployment" wording
+LOWs; all three fixed in this commit.
+
+**Deferred (ride the next bump, per the council's batching):**
+03d's drift hint shows npm latest not the pin; mcp.sh inline stat (BSD
+portability); 05's hardcoded panel count "43" (derive from JSON);
+05's pricing-drift check not --dry-run-gated; uninstall --help via
+sed line-range (fragile); bootstrap's uninstall-failure `|| true`
+before rm -rf (warn at minimum); TOOLS.md:7 status line ("2.5.0" vs
+per-bump re-verifications); AGENTS.md Project Structure omits
+stage-5; skills/drawio/UPSTREAM.md says 1.12.0 vs pin 1.13.1;
+opencode.json.template baseURL hardcoded (custom
+HUAWEI_MAAS_API_BASE never reaches the direct provider); .env.template
+section headers diverge from 01_env.sh output. Accepted as-is: the
+pg_dump one-liner ×4 (intentional convenience), no CI (local
+05_validate.sh is the model), placeholder substring checks,
+non-local globals in update.sh, cosmetic indent drift.
+
 ## [2.6.4] - 2026-12-19
 
 ### claude-code 2.1.347 → 2.1.353 (the homologated bump)
