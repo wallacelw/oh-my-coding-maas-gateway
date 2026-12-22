@@ -73,6 +73,10 @@ while [ $# -gt 0 ]; do
     --tool=*)
       TOOL_SPECIFIED=true
       val="${1#--tool=}"
+      if [ -z "$val" ]; then
+        log_error "--tool= requires a value (opencode, codex, claude, pi, all, or comma combo)"
+        exit 1
+      fi
       if [ "$val" = "all" ]; then
         REMOVE_OPENCODE=true; REMOVE_CODEX=true
         REMOVE_CLAUDE=true; REMOVE_PI=true
@@ -201,7 +205,7 @@ if [ "$TOOL_SPECIFIED" = false ] \
       *)
         # Parse comma-separated numbers
         IFS=',' read -ra nums <<< "$choice"
-        for n in "${nums[@]}"; do
+        for n in ${nums[@]+"${nums[@]}"}; do
           case "$n" in
             1) REMOVE_OPENCODE=true ;;
             2) REMOVE_CODEX=true ;;

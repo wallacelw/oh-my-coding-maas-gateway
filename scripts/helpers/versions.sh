@@ -46,7 +46,7 @@ NODE_MCP_MIN_VERSION="22.23.4"
 SLIM_VERSION="3.0.9"
 # The opencode binary floor — slim's engines.opencode; bump together
 # with SLIM_VERSION.
-OPENCODE_MIN_VERSION="2.3.0"
+OPENCODE_MIN_VERSION="2.4.3"
 
 # ── Homologated coding-tool versions ─────────────────────────
 # The reviewed stack: the 03x installers install these exact versions
@@ -74,7 +74,7 @@ slim_version() {
 # compose_image_tag <service> [compose_file]
 #   Print the image tag pinned in docker-compose.yml for one of
 #   litellm|postgres|prometheus|grafana, exactly as written (leading "v"
-#   preserved — e.g. v1.113.1, 16-alpine, v3.16.0, 13.3.1).
+#   preserved — e.g. v1.114.1, 16.16-alpine3.25, v3.17.0, 13.4.0).
 compose_image_tag() {
   local svc="$1" compose_file="${2:-${PROJECT_DIR:-.}/docker-compose.yml}"
   case "$svc" in

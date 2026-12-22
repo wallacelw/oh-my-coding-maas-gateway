@@ -185,8 +185,8 @@ CURLCFG
         break
       fi
       key_lookup_count=$((key_lookup_count + 1))
-      key_info=$(curl -sf -m 10 "$litellm_url/key/info?key=$key_id" \
-        --config - 2>/dev/null <<CURLCFG || true
+      key_info=$(curl -sf -m 10 --config - 2>/dev/null <<CURLCFG || true
+url = "$litellm_url/key/info?key=$key_id"
 header = "Authorization: Bearer $LITELLM_MASTER_KEY"
 CURLCFG
 )

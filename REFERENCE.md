@@ -121,14 +121,14 @@ Pi), see **[TOOLS.md](./TOOLS.md)**.
 | — | `bootstrap.sh` | End-to-end orchestrator: selection → core prereqs → dispatch steps → summary. Use --tool=all\|litellm\|opencode\|codex\|claude\|pi (comma-separated for combos) |
 | 01 | `01_env.sh` | Generate `.env` with secrets + MaaS keys; configure git hooks |
 | 02 | `02_litellm.sh` | Emit `configs/litellm/config.yaml` inline from the `models.sh` catalog + `.env`, then deploy Docker Compose |
-| 03a | `03a_opencode.sh` | Install opencode v2 (via https://opencode.ai/v2/install, floor 2.3.0 — upgrades an older binary in place) + oh-my-opencode-slim plugin + mint key + write v2 config |
+| 03a | `03a_opencode.sh` | Install opencode v2 (via https://opencode.ai/v2/install, floor 2.4.3 — upgrades an older binary in place) + oh-my-opencode-slim plugin + mint key + write v2 config |
 | 03b | `03b_codex.sh` | Install Codex CLI + mint key + write config + model catalog |
 | 03c | `03c_claude_code.sh` | Install Claude Code CLI + mint key + write settings + disable VSCode ext |
 | 03d | `03d_pi.sh` | Install Pi agent + mint key + write models.json |
 | 04 | `04_skills_mcps.sh` | Install companion skill + agent tool bundles (REA, drawio) into detected coding agents — the opt-in installer under the lean-all default (--dry-run, --no-skill, --no-rea, --no-drawio, --yes, --refresh-only, --strict, --skip-<tool>); `--remove [--skill] [--rea] [--drawio] [--tool=LIST] [--purge]` = per-tool, per-bundle removal (interactive menu defaults to [none]); stale copies refreshed on re-run; exit 0 clean / 1 companion-strict-or-remove / 3 bundle issues without --strict |
 | 05 | `05_validate.sh` | Validate all components incl. bundle registrations, section H (--litellm-only, --opencode-only, --codex-only, --claude-code-only, --pi-only for scoped checks; --skip-opencode, --skip-codex, --skip-claude-code, --skip-pi, --skip-bundles for partial runs) |
 | — | *(removed 2026-12-18)* | `06_backup.sh` and `07_dashboard_shots.sh` removed for leanness — DB dumps are manual (see *Database dump & restore* below); dashboard validation is done by the user directly in Grafana |
-| — | `update.sh` | Homologates the live stack to the repo's reviewed component versions (--check, --all, --dry-run, --no-validate, --selftest) — the coding tools pinned in helpers/versions.sh (OPENCODE/CODEX/CLAUDE_CODE/PI_VERSION), slim + bundle pins in versions.sh, Docker images by their compose pin; never upstream latest (upstream is shown dim, informational, as the review trigger). Shows the project version and a per-component current-vs-homologated table (Docker rows: current = the running container's tag, so an un-applied pin edit is visible). Groups into Coding Tools (opencode, slim, Codex, Claude Code, Pi — an opencode update re-runs `03a_opencode.sh`, with opencode ordered before slim: a slim update refuses when opencode < 2.3.0 unless opencode is updated in the same run; plus display-only bundle-pin drift rows for `rea-agents` and `@drawio/mcp` — never auto-updated, pins move via repo releases) and Infrastructure (LiteLLM, Grafana, Prometheus — update.sh applies the compose pin: pull + restart; PostgreSQL — pinned, display-only, never auto-updated). Never mutates repo files or commits (pins move via review commits); does not touch keys or passwords; pi's dev-managed self-updater delivers upstream latest (cannot pin). `--no-validate` skips the post-update validation offer (bootstrap.sh passes it — the pipeline's own 05 run is the single validation); the proceed-confirm honors AUTO_YES. `--selftest` runs the 19 decision-logic fixtures (no network) |
+| — | `update.sh` | Homologates the live stack to the repo's reviewed component versions (--check, --all, --dry-run, --no-validate, --selftest) — the coding tools pinned in helpers/versions.sh (OPENCODE/CODEX/CLAUDE_CODE/PI_VERSION), slim + bundle pins in versions.sh, Docker images by their compose pin; never upstream latest (upstream is shown dim, informational, as the review trigger). Shows the project version and a per-component current-vs-homologated table (Docker rows: current = the running container's tag, so an un-applied pin edit is visible). Groups into Coding Tools (opencode, slim, Codex, Claude Code, Pi — an opencode update re-runs `03a_opencode.sh`, with opencode ordered before slim: a slim update refuses when opencode < 2.4.3 unless opencode is updated in the same run; plus display-only bundle-pin drift rows for `rea-agents` and `@drawio/mcp` — never auto-updated, pins move via repo releases) and Infrastructure (LiteLLM, Grafana, Prometheus — update.sh applies the compose pin: pull + restart; PostgreSQL — pinned, display-only, never auto-updated). Never mutates repo files or commits (pins move via review commits); does not touch keys or passwords; pi's dev-managed self-updater delivers upstream latest (cannot pin). `--no-validate` skips the post-update validation offer (bootstrap.sh passes it — the pipeline's own 05 run is the single validation); the proceed-confirm honors AUTO_YES. `--selftest` runs the 19 decision-logic fixtures (no network) |
 | — | `install-skill.sh` | Install any skill into all detected coding agents (--name=<name>, --source=<path-or-url>, --dry-run). Standalone utility, single SKILL.md only — not called by 04_skills_mcps.sh (which uses helpers/skills.sh directly, including directory bundles) |
 | — | `helpers/prereqs.sh` | Shared prerequisite installation helpers (prereq_ensure_apt/bun/npm/docker/node_mcp — pi-managed Node trees excluded; npm_install_global writable-prefix-or-sudo shared by 03b/03c/03d/04), sourced by bootstrap.sh and steps 01–05 |
 | — | `helpers/keys.sh` | Key resolution + virtual key minting (resolve_master_key, mint_or_reuse_key), MaaS key validation (validate_maas_key) |
@@ -799,7 +799,7 @@ text-only modalities the same way** (see the models.sh catalog note).
 
 ### Prerequisites
 
-- `curl` — downloads the opencode v2 binary (floor 2.3.0)
+- `curl` — downloads the opencode v2 binary (floor 2.4.3)
 - `bun` — for `bunx oh-my-opencode-slim install`
 - `jq` — for config parsing
 
@@ -1107,7 +1107,7 @@ dominant colors with PIL).
 | Claude Code 401 | Check `ANTHROPIC_AUTH_TOKEN` in `~/.claude/settings.json` env block — must start with `sk-` |
 | Claude Code model rejected | Model name case-sensitive — use `claude-` prefixed names (e.g., `claude-glm-5.3`) |
 | opencode config invalid or wrong shape (v1-era flat MCP block, `permission` object, `agent.*.disable`) | Re-run `./scripts/03a_opencode.sh` — rewrites the v2 config and migrates legacy MCP entries |
-| `opencode < 2.3.0` (validation floor failure) | Re-run `./scripts/03a_opencode.sh` — upgrades the binary in place |
+| `opencode < 2.4.3` (validation floor failure) | Re-run `./scripts/03a_opencode.sh` — upgrades the binary in place |
 
 ### Lifecycle
 

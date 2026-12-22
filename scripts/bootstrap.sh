@@ -350,6 +350,10 @@ INSTALL_PI=true
 
 # ── Parse --tool= into INSTALL_* flags ──
 if [ "$TOOL_SPECIFIED" = true ]; then
+  if [ -z "$TOOL_SELECTION" ]; then
+    log_error "--tool= requires a value (all, litellm, opencode, codex, claude, pi, or comma combo)"
+    exit 1
+  fi
   INSTALL_OPENCODE=false
   INSTALL_CODEX=false
   INSTALL_CLAUDE_CODE=false
@@ -686,7 +690,7 @@ if [ "$INSTALL_OPENCODE" = true ]; then
     fi
   else
     log_desc "Installing opencode + oh-my-opencode-slim plugin"
-    run_step "$SCRIPT_DIR/03a_opencode.sh" "${OPENCODE_ARGS[@]}"
+    run_step "$SCRIPT_DIR/03a_opencode.sh" ${OPENCODE_ARGS[@]+"${OPENCODE_ARGS[@]}"}
     log_done "opencode configured — LiteLLM provider, 2 presets, 8 agents"
     refresh_path
   fi
@@ -759,7 +763,7 @@ if [ "$DRY_RUN" = true ]; then
 else
   log_desc "Installing agent skills and tool bundles (companion skill + REA + drawio)"
   set +e
-  run_step "$SCRIPT_DIR/04_skills_mcps.sh" "${SKILL_ARGS[@]}"
+  run_step "$SCRIPT_DIR/04_skills_mcps.sh" ${SKILL_ARGS[@]+"${SKILL_ARGS[@]}"}
   SKILL_RC=$?
   set -e
   case "$SKILL_RC" in
@@ -787,7 +791,7 @@ if [ "$DRY_RUN" = true ]; then
 else
   log_desc "Running end-to-end validation of all components"
   set +e
-  run_step "$SCRIPT_DIR/05_validate.sh" "${VALIDATE_ARGS[@]}"
+  run_step "$SCRIPT_DIR/05_validate.sh" ${VALIDATE_ARGS[@]+"${VALIDATE_ARGS[@]}"}
   VALIDATE_RC=$?
   set -e
   if [ "$VALIDATE_RC" -eq 0 ]; then

@@ -1503,8 +1503,8 @@ else
     [ -n "$PI_VKEY" ] && EXPECTED_ALIASES["$PI_VKEY"]="pi"
     for vk in "${!EXPECTED_ALIASES[@]}"; do
       EXPECTED="${EXPECTED_ALIASES[$vk]}"
-      KEY_INFO=$(curl -sf -m 10 "$LITELLM_URL/key/info?key=$vk" \
-        --config - 2>/dev/null <<CURLCFG || true
+      KEY_INFO=$(curl -sf -m 10 --config - 2>/dev/null <<CURLCFG || true
+url = "$LITELLM_URL/key/info?key=$vk"
 header = "Authorization: Bearer $LITELLM_MASTER_KEY"
 CURLCFG
 )

@@ -598,7 +598,7 @@ update_component() {
       # update is also selected in this run — in that case opencode is ordered
       # BEFORE slim (see _reorder_opencode_first) so the binary upgrade lifts
       # the version first.
-      local _oc_min="${OPENCODE_MIN_VERSION:-2.3.0}"
+      local _oc_min="$OPENCODE_MIN_VERSION"
       local _oc_ver
       _oc_ver=$(opencode --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1 || true)
       if ! _slim_floor_ok "${_oc_ver:-0}" "$_oc_min" "$OPENCODE_UPDATE_SELECTED"; then
