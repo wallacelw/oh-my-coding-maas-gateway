@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.14] - 2026-12-24
+
+### Fix: the fresh-install crash in 02 — configs/litellm/ no longer exists on a fresh clone
+
+Found on a real fresh machine (bootstrap died at step 02): the config
+write failed with "No such file or directory" because `configs/litellm/`
+has had nothing tracked under it since 42f2d56 removed `entrypoint.sh`
+(2026-12-11) — git clones no longer create the directory, and 02 never
+created it before writing `config.yaml`. Dev machines had the directory
+from past runs, which masked it; the stage-4d sandbox tests passed
+because U1 installed at the 1.36.4 tag (both files still tracked) and
+U2 upgraded over that existing state — no run ever did a fresh clone
+at post-42f2d56 HEAD until a user did.
+
+- **The fix**: `mkdir -p` the config's parent before the write block,
+  skipped in `--dry-run` (the no-changes contract).
+- **The class swept**: every other writer creates its target —
+  03a:356, 03b:163, 03c:167, 03d:286, skills.sh:40/131,
+  mcp.sh:47/191/271; `.githooks/` is tracked; bootstrap's only
+  repo-relative write is the lock file at the project root. 02 was the
+  single gap.
+- **Verified end-to-end in the DinD sandbox**: the pre-fix run
+  reproduced the user's crash exactly on a pristine machine (banked at
+  `sandbox-lifecycle/u1-fresh.log:78`); the post-fix run completed the
+  full lifecycle — fresh install U1=0, upgrade U2=0, uninstall U3=0,
+  with the scoped validation **71/0/0** inside the sandbox. Unit level:
+  a fresh clone at HEAD flows through `02 --dry-run` clean and pure
+  (no directory created); the exact fixed write block proven against
+  the absent directory (write OK, 644).
+
 ## [2.6.13] - 2026-12-23
 
 ### The polish sweep — the deferred inventory closed (10 ride-next-bump items + D1/D2/D3/D8)
