@@ -43,10 +43,10 @@ NODE_MCP_MIN_VERSION="22.23.4"
 # ── opencode + slim pins ─────────────────────────────────────
 # The slim plugin pin — substituted into the installer command and the
 # template $schema URL by 03a; a slim review bumps it here.
-SLIM_VERSION="3.0.9"
+SLIM_VERSION="3.0.10"
 # The opencode binary floor — slim's engines.opencode; bump together
 # with SLIM_VERSION.
-OPENCODE_MIN_VERSION="2.4.3"
+OPENCODE_MIN_VERSION="2.6.0"
 
 # ── Homologated coding-tool versions ─────────────────────────
 # The reviewed stack: the 03x installers install these exact versions
@@ -54,7 +54,7 @@ OPENCODE_MIN_VERSION="2.4.3"
 # homologates a drifted live install to them. pi's dev-managed installer
 # and self-updater deliver upstream latest — the one component where the
 # pin cannot be enforced by tooling (npm installs honor it).
-OPENCODE_VERSION="2.6.4"
+OPENCODE_VERSION="2.6.7"
 CODEX_VERSION="0.179.0"
 CLAUDE_CODE_VERSION="2.1.353"
 PI_VERSION="1.10.0"

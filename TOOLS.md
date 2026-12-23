@@ -64,11 +64,15 @@ measurement, or official documentation.
 
 ## opencode + slim — the primary tool
 
-`opencode` 2.6.4 + `oh-my-opencode-slim` 3.0.9 — the full 8-agent setup.
-*(2.6.4 reviewed live at the 2.6.2 bump: its string-shaped plugin-entry
-writes are a write-format change only — 2.6.4 reads the object-shaped
-entry slim's installer leaves in place; slim 3.0.9 verified end-to-end
-on it — orchestrator run, image path, and the full council flow.)*
+`opencode` 2.6.7 + `oh-my-opencode-slim` 3.0.10 — the full 8-agent setup.
+*(2.6.5–2.6.7 reviewed live at the 2.6.8 bump: opencode now reads
+reasoning-effort hints from LiteLLM's `/v1/model/info` — ours declare
+none, so the per-agent variants still apply (verified: reasoning fires
+through the gateway on a thinking prompt); the models.dev enrichment
+adds opencode-catalog rows without touching our entries; slim 3.0.10
+lifts its floor to opencode >= 2.6.0 (`OPENCODE_MIN_VERSION` synced)
+and its council fixes verified live — three seats dispatched, joined
+before the synthesis call, consensus delivered.)*
 
 | Dimension | Detail |
 |---|---|
@@ -92,12 +96,12 @@ on it — orchestrator run, image path, and the full council flow.)*
 - No client-side fallback (deliberate — the plugin's fallback was
   sticky and landed on equally rate-limited models).
 - Council custom **synthesis** prompts lose the report format on 3.0.9
-  (#1974) — not applicable here (seat prompts only); restore block in
-  the 3a dossier §7.
+  (#1974; unverified on 3.0.10) — not applicable here (seat prompts
+  only); restore block in the 3a dossier §7.
 - Rare init wedge (#1991, upstream, open): plugin loads but v2 init
   never runs — playbook in the 3a dossier §7.
 - Plugin-API skew (host `@opencode-ai/plugin@1.17.13` vs slim's
-  1.18.32): byte-identical shim, no risk; re-verified on 2.6.4 (the
+  1.18.32): byte-identical shim, no risk; re-verified on 2.6.7 (the
   host SDK is unchanged at 1.17.13); future-bump checklist in the
   3a dossier §7.
 

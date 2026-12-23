@@ -348,7 +348,7 @@ container may have loaded a config without `off_peak_pricing` blocks — check
 | `git pull` conflicts on upgrade | `git stash && git pull && git stash pop` |
 | Coding tool differs from its homologated version | `./scripts/update.sh --check` to see the table, then `./scripts/update.sh` to homologate |
 | opencode config invalid or wrong shape (v1-era flat MCP block, `permission` object, `agent.*.disable`) | `./scripts/03a_opencode.sh` (rewrites the v2 config and migrates legacy MCP entries) |
-| `opencode < 2.4.3` (validation floor failure) | `./scripts/03a_opencode.sh` (upgrades the binary in place) |
+| `opencode < 2.6.0` (validation floor failure) | `./scripts/03a_opencode.sh` (upgrades the binary in place) |
 | Stale models in tool configs after a catalog change | `./scripts/03a_opencode.sh && ./scripts/03d_pi.sh` to regenerate configs from current catalog |
 | Tool virtual key invalid (after `--docker`/`--all` uninstall or a master-key rotation) | Re-run the matching 03x script — it re-mints the key and re-records it in `.env` |
 

@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.8] - 2026-12-23
+
+### opencode 2.6.4 → 2.6.7 + slim 3.0.9 → 3.0.10 (the coupled bump)
+
+One unit by design: slim 3.0.10 lifts its `engines.opencode` floor to
+>= 2.6.0 ("require OpenCode 2.6.0"), so `OPENCODE_MIN_VERSION` moves
+2.4.3 → 2.6.0 in the same breath (the pin 2.6.5 set, lifted per its
+own "bump together with SLIM_VERSION" contract). update.sh ordered
+opencode before slim and re-ran 03a; the plugin entry reads
+`oh-my-opencode-slim@3.0.10`.
+
+- **The council flow — slim 3.0.10's headline fixes, verified live**:
+  three seats dispatched (alpha/beta/gamma with session IDs), the
+  orchestrator waited for their replies before the synthesis call
+  (the #1999 join-native-seats-before-synthesis fix working), the
+  synthesis ran with the Seats line, consensus delivered.
+- **The effort path on 2.6.7**: opencode now reads
+  `reasoning_effort_levels` from LiteLLM's `/v1/model/info` — ours
+  declare none, so the per-agent variants still apply; verified
+  empirically (a thinking prompt through the gateway shows reasoning
+  tokens in the spend row; a trivial one doesn't — the model's
+  choice, as ever).
+- **The model list intact**: the 2.6.7 models.dev enrichment adds
+  opencode-catalog rows without touching our LiteLLM/Huawei-MaaS
+  entries.
+- **Verification-method note**: `opencode run` connects to the
+  running background server by default — on this box that's this
+  session's 2.6.4 daemon, so version-specific smokes must pass
+  `--standalone` (a private server) to actually exercise the new
+  binary; the spend rows' `user_agent` is the tell.
+- **Routing note re-confirmed**: `--model Huawei-MaaS/<model>` uses
+  the direct-to-MaaS provider (no gateway spend row, by design — the
+  second preset); the default path goes through LiteLLM.
+- **Verified**: the full validation **187/0/0**; the host plugin SDK
+  unchanged at 1.17.13 (the skew watch-item holds); six floor
+  references synced to 2.6.0 (REFERENCE ×4, INSTALLATION, SKILL).
+- Rollback: `npm`/installer pin 2.6.4 + `SLIM_VERSION` 3.0.9 +
+  `OPENCODE_MIN_VERSION` 2.4.3, re-run 03a.
+
 ## [2.6.7] - 2026-12-23
 
 ### litellm 1.114.1 → 1.115.0 (the homologated bump — the accounting change watched)

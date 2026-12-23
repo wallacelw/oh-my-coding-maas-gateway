@@ -154,9 +154,9 @@ nothing, and skips prereq installs and MaaS key validation).
 ### `03a_opencode.sh`
 
 Installs the opencode v2 binary from https://opencode.ai/v2/install (via curl,
-output filtered with `run_filtered`; floor `OPENCODE_MIN_VERSION` 2.4.3, derived
+output filtered with `run_filtered`; floor `OPENCODE_MIN_VERSION` 2.6.0, derived
 from slim's `engines.opencode` — an older installed binary is upgraded in place),
-the oh-my-opencode-slim plugin (v3.0.9, via `bunx oh-my-opencode-slim@3.0.9
+the oh-my-opencode-slim plugin (v3.0.10, via `bunx oh-my-opencode-slim@3.0.10
 install --no-tui` — 2 presets, 8 agents; the installer owns the `plugins` entry
 in `opencode.json`, and the repo template carries no plugin pin), mints a virtual
 key (alias "opencode"), and writes `~/.config/opencode/opencode.json` (v2 shape:
