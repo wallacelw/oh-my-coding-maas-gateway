@@ -364,7 +364,9 @@ run_with_spinner() {
   "$@" &>"$tmpfile" &
   pid=$!
   while kill -0 $pid 2>/dev/null; do
-    printf "\r  ${C_DIM}%s... %s${C_RESET}" "$msg" "${spin:i%4:1}" >&2
+    # Elapsed seconds: a multi-minute step (image pulls, npm installs)
+    # must look alive, not stuck — the ticking clock is the indicator.
+    printf "\r  ${C_DIM}%s... %s [%ds]${C_RESET}" "$msg" "${spin:i%4:1}" "$((i * 3 / 10))" >&2
     sleep 0.3
     i=$((i + 1))
   done

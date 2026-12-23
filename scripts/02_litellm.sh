@@ -468,6 +468,7 @@ fi
 # ── Deploy Docker Compose ──
 echo ""
 if [ "$DRY_RUN" = true ]; then
+  log_info "Would pull missing images per-service (db, litellm, prometheus, grafana)"
   log_info "Would run: docker compose up -d"
   exit 0
 fi
@@ -476,6 +477,44 @@ was_running=$(docker compose -f "$PROJECT_DIR/docker-compose.yml" ps --services 
 old_litellm_cid="$(docker inspect litellm_proxy --format '{{.Id}}' 2>/dev/null || echo "")"
 log_info "Starting Docker Compose (idempotent — no-op if already running)..."
 log_info "Images: LiteLLM $(compose_image_tag litellm "$PROJECT_DIR/docker-compose.yml") · PostgreSQL $(compose_image_tag postgres "$PROJECT_DIR/docker-compose.yml") · Prometheus $(compose_image_tag prometheus "$PROJECT_DIR/docker-compose.yml") · Grafana $(compose_image_tag grafana "$PROJECT_DIR/docker-compose.yml")"
+
+# Pull first, per image, with visible progress. `up -d` buries the whole
+# pull behind one spinner — on a fresh machine the pull IS the install
+# (LiteLLM's image alone is ~1.5 GB, the full set ~2-3 GB), and a silent
+# multi-minute spinner reads as stuck. Per-service pulls show which image
+# is in flight; already-present images skip with a dim line. Sequential
+# on purpose: the visible order (small db first, the big LiteLLM image
+# second) is the feedback; total time is bandwidth-bound either way.
+image_of_service() {
+  awk -v svc="  $1:" '
+    $0 == svc { in_svc = 1; next }
+    in_svc && /^  [a-zA-Z]/ { exit }
+    in_svc && /image:/ { sub(/^[[:space:]]*image:[[:space:]]*/, ""); print; exit }
+  ' "$PROJECT_DIR/docker-compose.yml"
+}
+echo ""
+log_info "Pulling images (a first run downloads ~2-3 GB total):"
+for _svc in db litellm prometheus grafana; do
+  case "$_svc" in
+    db)          _label="PostgreSQL" ;;
+    litellm)     _label="LiteLLM" ;;
+    prometheus)  _label="Prometheus" ;;
+    grafana)     _label="Grafana" ;;
+  esac
+  _img="$(image_of_service "$_svc")"
+  if [ -z "$_img" ]; then
+    log_warn "  ${_label}: no image line found in docker-compose.yml — up -d will fetch it"
+    continue
+  fi
+  if docker image inspect "$_img" &>/dev/null; then
+    log_dim "  ${_label} ${_img##*:} — already present"
+  else
+    run_with_spinner "Pulling ${_label} ${_img##*:}" docker compose -f "$PROJECT_DIR/docker-compose.yml" pull "$_svc" \
+      || { log_error "Failed to pull ${_label} (${_img}) — check the network/registry reachability."; exit 1; }
+  fi
+done
+echo ""
+
 if ! run_with_spinner "Starting containers" docker compose -f "$PROJECT_DIR/docker-compose.yml" up -d; then
   log_error "Docker Compose failed to start."
   exit 1

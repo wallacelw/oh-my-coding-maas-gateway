@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.15] - 2026-12-24
+
+### Show the image pull — per-service progress + elapsed seconds on every spinner
+
+A fresh-machine install sat at "Starting containers... /" looking
+stuck — `up -d` buries the entire image pull behind one spinner, and
+on a first run the pull IS the install (LiteLLM's image alone is
+~1.5 GB, the full set ~2-3 GB; many silent minutes on a typical link).
+
+- **02_litellm.sh**: images are now pulled per-service BEFORE `up -d`,
+  each with its own spinner ("Pulling LiteLLM v1.115.0... [42s]") and
+  a dim "already present" skip for cached images — the user sees
+  exactly which image is in flight. Sequential on purpose: the visible
+  order (small db first, the big LiteLLM image second) is the
+  feedback; total time is bandwidth-bound either way. A failed pull
+  now names the image and points at network/registry reachability.
+- **common.sh**: `run_with_spinner` shows elapsed seconds next to the
+  spinner frame — every multi-minute step (docker install, npm
+  installs, pulls) now looks alive instead of stuck.
+- The dry-run preview mentions the pull phase; the phase itself sits
+  after the dry-run exit (no docker calls in dry-run).
+
+Verified: syntax; the live idempotent re-run (4× "already present",
+`up -d` no-op, the elapsed spinner live); the fresh-clone dry-run
+purity; the DinD sandbox fresh-install lifecycle as the end-to-end
+gate (the per-image pull runs for real there — 4 images, per-image
+spinners, on a pristine machine).
+
 ## [2.6.14] - 2026-12-24
 
 ### Fix: the fresh-install crash in 02 — configs/litellm/ no longer exists on a fresh clone
