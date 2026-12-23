@@ -190,11 +190,17 @@ if ! command -v pi &>/dev/null; then
 else
   _pi_cur=$(pi --version 2>/dev/null || echo "unknown")
   log_ok "Already installed: $_pi_cur"
-  # Surface version drift — 03d installs, it does not update (update.sh owns that)
+  # Surface version drift — 03d installs, it does not update (update.sh owns
+  # that). The hint targets the homologated pin (what update.sh actually
+  # delivers); upstream latest is shown only as the review trigger, never
+  # as the update target (the homologation directive's display pattern).
+  if [ "$_pi_cur" != "$PI_VERSION" ]; then
+    log_dim "  Update available: $_pi_cur → $PI_VERSION (the homologated pin) — run: ./scripts/update.sh"
+  fi
   if command -v npm &>/dev/null; then
     _pi_latest=$(timeout 15 npm view @earendil-works/pi-coding-agent version 2>/dev/null || true)
-    if [ -n "$_pi_latest" ] && [ "$_pi_cur" != "$_pi_latest" ]; then
-      log_dim "  Update available: $_pi_cur → $_pi_latest — run: ./scripts/update.sh"
+    if [ -n "$_pi_latest" ] && [ "$_pi_latest" != "$PI_VERSION" ]; then
+      log_dim "  Upstream latest: $_pi_latest (a review trigger — update.sh installs the reviewed pin, never upstream latest)"
     fi
   fi
 fi
@@ -220,7 +226,7 @@ CURLCFG
     log_ok "Virtual key from .env is valid. Reusing: $(mask_key "$PI_VIRTUAL_KEY")"
     VIRTUAL_KEY="$PI_VIRTUAL_KEY"
   else
-    log_warn "Virtual key in .env is invalid or expired. Trying the tool config / minting new."
+    warn_vk_probe_failure "Virtual key in .env is invalid or expired. Trying the tool config / minting new."
   fi
 # Candidate 2: the key in the current pi config (fast, local)
 elif [ -f "$PI_CONFIG" ]; then
@@ -237,7 +243,7 @@ CURLCFG
       log_ok "Existing virtual key is valid. Reusing: $(mask_key "$EXISTING_KEY")"
       VIRTUAL_KEY="$EXISTING_KEY"
     else
-      log_warn "Existing virtual key is invalid or expired. Minting new key."
+      warn_vk_probe_failure "Existing virtual key is invalid or expired. Minting new key."
     fi
   fi
 fi

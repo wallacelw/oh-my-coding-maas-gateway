@@ -37,7 +37,8 @@ _mcp_write_if_changed() {
     existing=$(cat "$file")
     if [ "$new" = "$existing" ]; then
       # Content is identical — still enforce 600 (external tools may relax it).
-      if [ "$(stat -c '%a' "$file" 2>/dev/null)" != "600" ]; then
+      # file_perms (common.sh) — portable across GNU/BSD stat.
+      if [ "$(file_perms "$file")" != "600" ]; then
         chmod 600 "$file" 2>/dev/null || true
       fi
       return 1

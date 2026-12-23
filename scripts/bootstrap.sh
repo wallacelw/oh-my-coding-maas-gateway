@@ -220,8 +220,13 @@ if [ ! -f "$SCRIPT_DIR/helpers/common.sh" ]; then
         2)
           echo "  Uninstalling old installation..."
           cd "$target_dir"
-          # Remove Docker stack + tool configs (not the repo yet)
-          ./scripts/uninstall.sh --tool=all --docker --yes || true
+          # Remove Docker stack + tool configs (not the repo yet). A failed
+          # uninstall must be visible — the reclone below removes this tree,
+          # and leftover Docker state would otherwise be discovered later.
+          ./scripts/uninstall.sh --tool=all --docker --yes && _uninstall_rc=0 || _uninstall_rc=$?
+          if [ "$_uninstall_rc" -ne 0 ]; then
+            echo "  ⚠ Uninstall reported failure (rc=$_uninstall_rc) — continuing with the fresh reclone; inspect for leftover Docker state (docker ps -a, docker volume ls)."
+          fi
           cd "$install_parent"
           rm -rf "$target_dir"
           echo "  Old installation removed."
@@ -433,7 +438,12 @@ if [ "$target_dir" != "$PROJECT_DIR" ]; then
       2)
         log_info "Uninstalling old installation..."
         cd "$target_dir"
-        ./scripts/uninstall.sh --tool=all --docker --yes || true
+        # A failed uninstall must be visible — the reclone below removes
+        # this tree, and leftover Docker state would otherwise be found later.
+        ./scripts/uninstall.sh --tool=all --docker --yes && _uninstall_rc=0 || _uninstall_rc=$?
+        if [ "$_uninstall_rc" -ne 0 ]; then
+          log_warn "Uninstall reported failure (rc=$_uninstall_rc) — continuing with the fresh reclone; inspect for leftover Docker state (docker ps -a, docker volume ls)."
+        fi
         cd "$install_parent"
         rm -rf "$target_dir"
         log_ok "Old installation removed."

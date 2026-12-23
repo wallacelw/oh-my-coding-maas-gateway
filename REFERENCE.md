@@ -24,7 +24,7 @@ Pi), see **[TOOLS.md](./TOOLS.md)**.
 | `GRAFANA_ADMIN_PASSWORD` | `01_env.sh` (auto or custom) | docker-compose, `05_validate.sh` | Random string | Low — changes dashboard login only |
 | `PROMETHEUS_RETENTION` | `01_env.sh` (default `30d`) | docker-compose, 05_validate.sh | Prometheus duration (`Nd`/`Nh`/`Nw`) | None — config value |
 | `HUAWEI_MAAS_ANTHROPIC_API_BASE` | `01_env.sh` (default `https://api-ap-southeast-1.modelarts-maas.com/anthropic`) | `01_env.sh`, `02_litellm.sh` | URL | None — config value |
-| `HUAWEI_MAAS_API_BASE` | `01_env.sh` (default `https://api-ap-southeast-1.modelarts-maas.com/openai/v1`) | `01_env.sh`, `02_litellm.sh` | URL | None — config value |
+| `HUAWEI_MAAS_API_BASE` | `01_env.sh` (default `https://api-ap-southeast-1.modelarts-maas.com/openai/v1`) | `01_env.sh`, `02_litellm.sh`, `03a_opencode.sh` (the direct provider's `baseURL` — a custom region reaches it since 2.6.13) | URL | None — config value |
 | `BIND_ADDRESS` | `01_env.sh` (default `127.0.0.1`) | docker-compose | `127.0.0.1` or `0.0.0.0` | None — config value |
 | `OPENCODE_VIRTUAL_KEY` | `03a_opencode.sh` (minted or reused) | `.env` (the credential record — 03a reads it back as its first reuse candidate), `05_validate.sh` (record + consistency) | LiteLLM virtual key (`sk-`) | Medium — re-run `03a_opencode.sh` to re-mint + re-record |
 | `CODEX_VIRTUAL_KEY` | `03b_codex.sh` (minted or reused) | `.env` (03b's first reuse candidate), `05_validate.sh` | LiteLLM virtual key (`sk-`) | Medium — re-run `03b_codex.sh` |

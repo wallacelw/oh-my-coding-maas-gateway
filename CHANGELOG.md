@@ -5,6 +5,83 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.13] - 2026-12-23
+
+### The polish sweep — the deferred inventory closed (10 ride-next-bump items + D1/D2/D3/D8)
+
+The full deferred inventory from the 2.6.5 council, plus four of the
+stage-4b D-items, in one pass. No component bumps — repo layer only.
+
+**Scripts:**
+- **bootstrap.sh** (the data-loss-adjacent one): the two swallowed
+  uninstall failures (`|| true` before the fresh-reclone's `rm -rf`)
+  now capture the exit code and warn loudly — leftover Docker state
+  is no longer discovered by surprise.
+- **05_validate.sh**: the Grafana panel count is now **derived from the
+  repo's dashboard JSON** (`configs/grafana/dashboards/main.json`,
+  rows + viz split computed at check time) — the hardcoded-"43" churn
+  class is dead; the pricing-drift check's docker calls are now
+  **--dry-run-gated** (purity: dry-run = structure checks only; the
+  skip is a warned-skip, consistent with the container-not-running
+  path).
+- **mcp.sh**: the inline `stat -c` → the shared `file_perms` helper
+  (BSD-portable).
+- **uninstall.sh**: `--help` is a heredoc, not `sed -n '2,16p' "$0"` —
+  robust to header edits.
+- **03d_pi.sh**: the drift hint targets the homologated pin (what
+  update.sh delivers); upstream latest is shown only as the dim review
+  trigger — the homologation directive's display pattern.
+- **03a_opencode.sh**: `HUAWEI_MAAS_API_BASE` now reaches the direct
+  provider's `baseURL` at render time (a custom region flows through;
+  byte-identical output with the default — verified against the live
+  config).
+- **keys.sh (D1)**: the mint retry/backoff was dead for exactly the
+  transient failures it exists for — a connection-level failure killed
+  the caller via `set -e` before the retry ran. `|| true` on the
+  response capture; the loop now backs off and reports cleanly.
+- **keys.sh (D2)**: `update_env_var`'s temp is now same-dir
+  (`mktemp "$project_dir/.env.XXXXXX"`) — the final `mv` is an atomic
+  rename, not an interruptible cross-device copy; `/.env.*` added to
+  .gitignore (root-anchored; the tracked `configs/.env.template`
+  unaffected).
+- **keys.sh + 03a-03d (D3)**: a failed virtual-key probe no longer
+  conflates gateway-down with invalid-key — the shared
+  `warn_vk_probe_failure` probes `/health/liveliness` first; all 8
+  fall-through sites now say which it was.
+- **04_skills_mcps.sh (D8)**: install-side flags in `--remove` mode
+  (which exits before the install path) now warn instead of silently
+  ignoring — `--strict` included.
+
+**Docs & configs:**
+- **skills/drawio/UPSTREAM.md**: the 1.12.0-vs-pin-1.13.1 factual error
+  fixed — and the re-verification found more than a stale number:
+  upstream `main` has since restructured (`skills/drawio/` →
+  `plugins/<agent>/skills/drawio/`) and `SKILL.md` has evolved (Mermaid
+  authoring); `find-shapes.js` remains byte-identical. The vendored
+  copy is the 1.12.0-era file and still works; re-vendoring is now a
+  recorded, deliberate decision (the Updating section documents the new
+  upstream layout and the `mermaid-to-drawio.js` question).
+- **configs/.env.template**: now an exact structural mirror of
+  01_env.sh's heredoc output (headers, comments, var order — verified
+  by diff); the explanations it carried live in REFERENCE (the
+  single-key rate-limit note, REFERENCE.md:48).
+- **AGENTS.md**: Project Structure now records `docs/review/stage-5/`.
+- **TOOLS.md (the opencode cache-hit review)**: the TUI's live
+  cache-hit display (default since opencode 2.6.0) verified accurate
+  end-to-end — a live cold/warm pair matched the LiteLLM spend rows
+  exactly (prompt_tokens = opencode input + cache.read; cost identical
+  to 8 decimals — both apply MaaS's 18.6% cache-read price); the
+  dashboard's ratio panel reads the same counters. Convention recorded:
+  opencode's "input" excludes cached tokens, LiteLLM's `prompt_tokens`
+  includes them. glm's automatic cache noted as best-effort (a warm
+  turn observed reading less cache than the cold turn before it).
+
+Verified: syntax on all 10 touched scripts; 03a selftest 7/7;
+update.sh selftest 19/19; `--help` heredoc live; the D8 warning live;
+`05 --dry-run` purity (pricing drift skips, 139/0/1 of 140); the 03a
+render byte-identical vs the live config; the template mirror exact;
+the full validation **187/0/0**.
+
 ## [2.6.12] - 2026-12-23
 
 ### The round's closing polish — the repo layer vs the 2.6.6–2.6.11 deltas

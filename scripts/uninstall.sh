@@ -104,7 +104,23 @@ while [ $# -gt 0 ]; do
     --dry-run)   DRY_RUN=true ;;
     --yes|-y)    SKIP_CONFIRM=true ;;
     --help|-h)
-      sed -n '2,16p' "$0"
+      cat <<'USAGE'
+uninstall.sh — Remove oh-my-coding-maas-gateway artifacts
+
+Usage:
+  ./scripts/uninstall.sh                      # interactive menu
+  ./scripts/uninstall.sh --tool=opencode      # remove one agent
+  ./scripts/uninstall.sh --tool=opencode,codex  # remove subset
+  ./scripts/uninstall.sh --tool=all           # remove all agent configs
+  ./scripts/uninstall.sh --docker             # remove Docker stack
+  ./scripts/uninstall.sh --repo               # remove repo (incl. .env, configs)
+  ./scripts/uninstall.sh --all                # everything
+  ./scripts/uninstall.sh --bundles --tool=all # remove only REA/drawio bundle artifacts
+  ./scripts/uninstall.sh --dry-run            # show what would be removed
+  ./scripts/uninstall.sh --yes                # skip confirmation
+
+Order: agents → Docker → repo (repo last, can't continue after self-delete).
+USAGE
       exit 0
       ;;
     *) log_error "Unknown option: $1"; exit 1 ;;

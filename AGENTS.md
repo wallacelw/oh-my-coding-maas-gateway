@@ -364,6 +364,8 @@ root              — INSTALLATION.md, SKILL.md, REFERENCE.md, README.md,
                    TOOLS.md, CHANGELOG.md, AGENTS.md
 docs/review/      — the pre-merge review effort: plan.md (the gate log,
                    the canonical summary) + archive/stage-N/ (the dossiers)
+                   + stage-5/ (the testing & docs review — open at the
+                   merge, closed since; kept for its verification record)
 ```
 
 ## When Unsure

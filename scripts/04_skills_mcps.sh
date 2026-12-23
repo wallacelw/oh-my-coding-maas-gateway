@@ -132,6 +132,25 @@ refresh_path
 log_step "Step 04 — Agent skills & MCP bundles"
 [ "$DRY_RUN" = true ] && log_warn "DRY RUN — no changes will be made"
 
+# Install-side flags are meaningless in remove mode (the mode exits before
+# the install path) — warn, don't fail: a copy-pasted command line shouldn't
+# abort a removal the user asked for. (Below the banner, not with the
+# pre-banner guards: those exit, this warns-and-continues — a pre-banner
+# warning would read as orphaned output.)
+if [ "$REMOVE_MODE" = true ]; then
+  _ignored_install_flags=""
+  [ "$NO_SKILL" = true ] && _ignored_install_flags+=" --no-skill"
+  [ "$NO_REA" = true ] && _ignored_install_flags+=" --no-rea"
+  [ "$NO_DRAWIO" = true ] && _ignored_install_flags+=" --no-drawio"
+  [ "$SKIP_OPENCODE" = true ] && _ignored_install_flags+=" --skip-opencode"
+  [ "$SKIP_CODEX" = true ] && _ignored_install_flags+=" --skip-codex"
+  [ "$SKIP_CLAUDE_CODE" = true ] && _ignored_install_flags+=" --skip-claude-code"
+  [ "$SKIP_PI" = true ] && _ignored_install_flags+=" --skip-pi"
+  [ "$STRICT" = true ] && _ignored_install_flags+=" --strict"
+  [ -n "$_ignored_install_flags" ] && \
+    log_warn "Install-side flags ignored in --remove mode:${_ignored_install_flags}"
+fi
+
 # ── Detect installed tools (minus --skip-* exclusions) ──
 TOOLS=""
 command -v opencode &>/dev/null && [ "$SKIP_OPENCODE" = false ]    && TOOLS+="opencode "

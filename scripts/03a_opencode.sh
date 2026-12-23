@@ -11,7 +11,7 @@ umask 077  # written configs hold API keys — deny group/world access
 #                (2 presets, 8 agents), mint a LiteLLM virtual key (alias
 #                "opencode"), and write opencode.json + slim config pointing
 #                to the LiteLLM proxy.
-# Inputs:        .env (LITELLM_MASTER_KEY, HUAWEI_MAAS_API_KEY), --virtual-key,
+# Inputs:        .env (LITELLM_MASTER_KEY, HUAWEI_MAAS_API_KEY, HUAWEI_MAAS_API_BASE), --virtual-key,
 #                --dry-run
 # Outputs:       ~/.config/opencode/opencode.json,
 #                ~/.config/opencode/oh-my-opencode-slim.json
@@ -294,7 +294,7 @@ CURLCFG
     log_ok "Virtual key from .env is valid. Reusing: $(mask_key "$OPENCODE_VIRTUAL_KEY")"
     VIRTUAL_KEY="$OPENCODE_VIRTUAL_KEY"
   else
-    log_warn "Virtual key in .env is invalid or expired. Trying the tool config / minting new."
+    warn_vk_probe_failure "Virtual key in .env is invalid or expired. Trying the tool config / minting new."
   fi
 fi
 
@@ -313,7 +313,7 @@ CURLCFG
       log_ok "Existing virtual key is valid. Reusing: $(mask_key "$EXISTING_KEY")"
       VIRTUAL_KEY="$EXISTING_KEY"
     else
-      log_warn "Existing virtual key is invalid or expired. Minting new key."
+      warn_vk_probe_failure "Existing virtual key is invalid or expired. Minting new key."
     fi
   fi
 fi
@@ -371,9 +371,15 @@ if [ -z "$HUAWEI_MAAS_API_KEY" ] || [ "$HUAWEI_MAAS_API_KEY" = "<HUAWEI_MAAS_API
     '.provider.LiteLLM.options.apiKey = $vk | del(.provider["Huawei-MaaS"])' \
     "$TEMPLATE")
 else
+  # HUAWEI_MAAS_API_BASE (from .env via load_env) reaches the direct provider's
+  # baseURL — a custom base (e.g. a different region) now flows through; the
+  # default matches the template's documented value, so output is unchanged
+  # for standard installs.
   NEW_CONFIG=$(jq --arg vk "$VIRTUAL_KEY" --arg mk "$HUAWEI_MAAS_API_KEY" \
+    --arg base "${HUAWEI_MAAS_API_BASE:-https://api-ap-southeast-1.modelarts-maas.com/openai/v1}" \
     '.provider.LiteLLM.options.apiKey = $vk |
-     .provider["Huawei-MaaS"].options.apiKey = $mk' \
+     .provider["Huawei-MaaS"].options.apiKey = $mk |
+     .provider["Huawei-MaaS"].options.baseURL = $base' \
     "$TEMPLATE")
 fi
 

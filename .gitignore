@@ -1,5 +1,8 @@
 # ── LiteLLM generated config ──
+# .env.* = update_env_var's same-dir temp files (root-anchored so the
+# tracked configs/.env.template is unaffected)
 .env
+/.env.*
 configs/litellm/config.yaml
 
 # ── Backups created by scripts ──

@@ -87,7 +87,9 @@ update_env_var() {
     return 1
   fi
   local tmp
-  tmp=$(mktemp) || return 1
+  # Same-dir temp: the mv below is then a rename (atomic) — a cross-device
+  # mktemp default (/tmp) would make it copy+unlink, interruptible mid-write.
+  tmp=$(mktemp "$project_dir/.env.XXXXXX") || return 1
   if ! V="$var" L="${var}=\"${value}\"" awk '
       BEGIN { v = ENVIRON["V"]; l = ENVIRON["L"] }
       index($0, v "=") == 1 { print l; found = 1; next }
@@ -117,6 +119,18 @@ CURLCFG
     401|403) return 1 ;;
     *) return 2 ;;
   esac
+}
+
+# Report a failed virtual-key probe with the cause disambiguated: when the
+# gateway is unreachable the recorded key may be perfectly fine — saying
+# "invalid or expired" sends the user key-hunting for the wrong reason.
+# Usage: warn_vk_probe_failure "<message when the key was actually rejected>"
+warn_vk_probe_failure() {
+  if curl -sf -m 5 http://127.0.0.1:4000/health/liveliness >/dev/null 2>&1; then
+    log_warn "$1"
+  else
+    log_warn "Gateway unreachable — cannot validate the recorded key (it may be fine); minting will need the gateway up."
+  fi
 }
 
 # Mint a scoped virtual key from LiteLLM (rotates: deletes any previous key
@@ -207,13 +221,16 @@ CURLCFG
   # existing key (its alias slot is being replaced) and retry immediately.
   local max_attempts=3 response="" attempt
   for attempt in $(seq 1 $max_attempts); do
+    # `|| true`: a connection-level failure (gateway down) must reach the
+    # retry/backoff below, not kill the caller via set -e — the retry loop
+    # was dead for exactly the transient failures it exists for.
     response=$(curl -s --connect-timeout 10 --max-time 30 -X POST "$litellm_url/key/generate" \
       --config - \
       -H "Content-Type: application/json" \
       -d "$body" 2>/dev/null <<CURLCFG
 header = "Authorization: Bearer $LITELLM_MASTER_KEY"
 CURLCFG
-)
+) || true
     if echo "$response" | jq -e '.key' &>/dev/null; then
       break
     fi

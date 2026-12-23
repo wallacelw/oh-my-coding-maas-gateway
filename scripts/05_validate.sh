@@ -610,7 +610,10 @@ CURLCFG
     # native huawei_maas/* rows of the cost map inside the running container
     # (costs, context/output limits, off-peak block). Warned-skip when the
     # container is not running (e.g. fresh-install validation pre-docker).
-    if docker compose -f "$PROJECT_DIR/docker-compose.yml" ps litellm --format '{{.State}}' 2>/dev/null | grep -q running; then
+    # Dry-run purity: no docker calls in --dry-run (structure checks only).
+    if [ "$DRY_RUN" = true ]; then
+      warn "Pricing drift check skipped (dry-run)"
+    elif docker compose -f "$PROJECT_DIR/docker-compose.yml" ps litellm --format '{{.State}}' 2>/dev/null | grep -q running; then
       DRIFT_JSON="["
       _first=1
       for model_entry in "${MODELS[@]}"; do
@@ -1099,10 +1102,21 @@ if [ "$RUN_OBSERVABILITY" = true ]; then
          "http://127.0.0.1:3000/api/dashboards/uid/oh-my-coding-maas-gateway" 2>/dev/null <<<"user = \"admin:${GRAFANA_ADMIN_PASSWORD:-admin}\"" || true)
        if [ -n "$DASHBOARD_JSON" ]; then
           PANEL_COUNT=$(printf '%s' "$DASHBOARD_JSON" | jq '.dashboard.panels | length' 2>/dev/null || echo "0")
-          if [ "$PANEL_COUNT" = "43" ]; then
-            pass "Grafana dashboard has 43 panels (7 rows + 36 visualization)"
+          # Expected count is derived from the repo's dashboard JSON — a
+          # dashboard edit changes both sides together, so this check never
+          # drifts from the source of truth (the hardcoded-43 era is over).
+          DASHBOARD_REPO_JSON="$PROJECT_DIR/configs/grafana/dashboards/main.json"
+          if [ -f "$DASHBOARD_REPO_JSON" ]; then
+            EXPECTED_ROWS=$(jq '[.panels[] | select(.type == "row")] | length' "$DASHBOARD_REPO_JSON" 2>/dev/null || echo "0")
+            EXPECTED_TOTAL=$(jq '.panels | length' "$DASHBOARD_REPO_JSON" 2>/dev/null || echo "0")
+            EXPECTED_VIZ=$((EXPECTED_TOTAL - EXPECTED_ROWS))
+            if [ "$PANEL_COUNT" = "$EXPECTED_TOTAL" ]; then
+              pass "Grafana dashboard has $EXPECTED_TOTAL panels ($EXPECTED_ROWS rows + $EXPECTED_VIZ visualization, matches the repo JSON)"
+            else
+              fail "Grafana dashboard has $PANEL_COUNT panels (expected $EXPECTED_TOTAL = $EXPECTED_ROWS rows + $EXPECTED_VIZ visualization, from configs/grafana/dashboards/main.json)"
+            fi
           else
-            fail "Grafana dashboard has $PANEL_COUNT panels (expected 43 = 7 rows + 36 visualization)"
+            skip "Grafana dashboard panel count (repo dashboard JSON not found)"
           fi
        else
          skip "Grafana dashboard panel count (API not reachable)"

@@ -103,7 +103,7 @@ CURLCFG
     log_ok "Virtual key from .env is valid. Reusing: $(mask_key "$CODEX_VIRTUAL_KEY")"
     VIRTUAL_KEY="$CODEX_VIRTUAL_KEY"
   else
-    log_warn "Virtual key in .env is invalid or expired. Trying the tool config / minting new."
+    warn_vk_probe_failure "Virtual key in .env is invalid or expired. Trying the tool config / minting new."
   fi
 fi
 
@@ -121,7 +121,7 @@ CURLCFG
       log_ok "Existing virtual key is valid. Reusing: $(mask_key "$EXISTING_KEY")"
       VIRTUAL_KEY="$EXISTING_KEY"
     else
-      log_warn "Existing virtual key is invalid. Minting new key."
+      warn_vk_probe_failure "Existing virtual key is invalid. Minting new key."
     fi
   fi
 fi
