@@ -5,6 +5,37 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.10] - 2026-12-23
+
+### claude-code 2.1.353 → 2.1.357 (the homologated bump — the crown jewel re-proven)
+
+2.1.354 is the substantive batch: the **prompt-cache-miss fix after a
+restart** in `claude -p` and Agent SDK sessions (a system-prompt hint
+that came and went broke cache reuse — our crown jewel's exact
+mechanism), the NUL-bytes-behind-gateways fix (a command printing
+`find -print0` output previously failed every later message), the
+END_TURN-in-caps auto-mode fix, and the npm-update backslash-path
+regression fix. The Opus/Sonnet 5.6 model machinery doesn't touch
+this stack (the aliases are pinned via `ANTHROPIC_DEFAULT_*_MODEL`).
+2.1.355–357 are "bug fixes and reliability improvements" upstream
+(no public detail).
+
+- **The crown-jewel re-verification**: prompt caching through claude
+  2.1.357 + litellm 1.115.0 — the warm continued turn read **15,360
+  of 15,662 tokens (98.1%)** at cache-read price: **$0.0046 vs
+  $0.0212 cold — 4.65× cheaper** (the cold run itself caught 1,280
+  tokens of residual prefix cache). The metadata jsonb remains the
+  instrument; the ~10s queue flush accounted for.
+- **Verified on 2.1.357**: `claude -p` smokes clean; session memory
+  across `--continue` (424242 recalled); the model anchors still
+  recognized (03c re-run — sonnet→claude-glm-5.3,
+  haiku→claude-deepseek-v4.1-flash-1017); the full validation
+  **187/0/0** (E1-E4).
+- 02_litellm.sh's cache_control_ttl provenance comment refreshed to
+  the 1.115.0/2.6.10 re-verification (the litellm unit's deferred
+  L2, closed here with the cold-pair re-proven).
+- Rollback: `npm install -g @anthropic-ai/claude-code@2.1.353`.
+
 ## [2.6.9] - 2026-12-23
 
 ### codex 0.179.0 → 0.180.0 (the homologated bump)
