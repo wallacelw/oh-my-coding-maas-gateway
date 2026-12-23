@@ -388,6 +388,13 @@ trap 'rm -f "$CONFIG_OUT"' EXIT
 
 } > "$CONFIG_OUT"
 
+# Fresh clones have no configs/litellm/ — nothing is tracked under it (the
+# config is generated, gitignored; the last tracked file, entrypoint.sh, was
+# removed in 42f2d56). Without this mkdir the write below fails on a
+# first install ("No such file or directory") — found on a real fresh machine.
+# Skipped in dry-run (the no-changes contract).
+[ "$DRY_RUN" = true ] || mkdir -p "$(dirname "$CONFIG_FILE")"
+
 if [ "$DRY_RUN" = true ]; then
   log_info "Would write configs/litellm/config.yaml ($(wc -l < "$CONFIG_OUT") lines)"
   if [ -f "$CONFIG_FILE" ]; then
