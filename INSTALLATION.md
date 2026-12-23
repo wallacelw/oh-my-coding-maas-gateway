@@ -22,8 +22,9 @@ and collects your Huawei MaaS API key (validated against the MaaS endpoint;
 or pass `--api-key=` / the `HUAWEI_MAAS_API_KEY` env var). Bootstrap's own
 menus are the only interactive part — every step it dispatches then runs
 non-interactive: prerequisites install automatically, secrets
-auto-generate, and default agent bundles install without further prompts
-(opt out with `--no-skill` / `--no-bundles`).
+auto-generate, and the agent bundles are an explicit prompt in the scope
+menu (default yes; non-interactive runs install them unless opted out
+with `--no-skill` / `--no-bundles`).
 
 **Prefer to clone first?** Equivalent:
 
@@ -739,9 +740,10 @@ Interactive menu appears when you run bootstrap. Or use `--tool=` flag:
 ### Companion Skill
 
 During installation (step 04), bootstrap installs (default-on) SKILL.md (plus
-the REA/drawio bundles) into each detected coding agent — bootstrap installs
-the defaults without a menu (opt out via `--no-skill`/`--no-bundles`); only
-standalone interactive runs of 04 show the bundle menu.
+the REA/drawio bundles) into each detected coding agent — bootstrap's scope
+menu asks about them explicitly (default yes); non-interactive runs install
+with defaults (opt out via `--no-skill`/`--no-bundles`); standalone
+interactive runs of 04 show the full bundle menu.
 This gives your agents operational guidance for the gateway.
 
 | Tool | Skill location | How to invoke |

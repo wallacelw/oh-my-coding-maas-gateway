@@ -5,6 +5,36 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.18] - 2026-12-24
+
+### The agent bundles become an explicit prompt in bootstrap's scope menu
+
+Found in review: selecting "all tools" in bootstrap's interactive menu
+rode the agent bundles (companion skill + REA + drawio) in silently —
+the only opt-out was the --no-bundles CLI flag, which an interactive
+user in the menu flow never sees. The bundles are now an explicit
+[Y/n] prompt (default yes, per the user's call) after the tool
+selection:
+
+- Fires only when agent tools are selected; a LiteLLM-only scope
+  shows "no (nothing to install into)" without asking.
+- A "no" skips everything step 04 would install (the companion skill
+  via --no-skill, REA + drawio via --no-bundles); the scope summary
+  and the prereq list reflect the choice before the Proceed confirm.
+- The CLI flags keep winning: --no-bundles/--no-skill with the menu
+  skips the prompt for their components; a "yes" never re-enables a
+  flagged-off component. Non-interactive runs (--yes, --tool=,
+  bootstrap-dispatched) are unchanged — the flag contract stands.
+- Per-iteration: a "Let's try again" retry re-asks, and only the
+  accepted selection commits.
+
+Verified by pty-driven menu runs (the prompts read /dev/tty): all
+tools + "no" → 04 gets --no-skill --no-rea --no-drawio; all tools +
+"yes" → 04 bare; LiteLLM-only → no prompt, all skips; --no-bundles +
+menu → the flag wins, no prompt; the retry path re-asks (2 prompts
+shown) and the final choice commits. Docs synced (INSTALLATION's flow
+description + step-04 section, README ×2).
+
 ## [2.6.17] - 2026-12-24
 
 ### The install-UX standardization — every long step spins, every completion carries its time

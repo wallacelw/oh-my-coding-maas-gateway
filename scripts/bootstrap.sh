@@ -537,6 +537,30 @@ if [ "$TOOL_SPECIFIED" = false ] && is_interactive && [ "$AUTO_YES" = false ]; t
       if prompt_yesno "Install Pi?" y; then INSTALL_PI=true; else INSTALL_PI=false; fi
     fi
 
+    # ── Agent bundles: an explicit choice, not a silent rider ──
+    # The bundles (companion skill + REA + drawio) install with step 04's
+    # defaults; without this prompt an interactive user never chooses them
+    # (the --no-skill/--no-bundles opt-outs are CLI flags the menu flow
+    # never shows). Per-iteration: a retry after "Let's try again" re-asks.
+    # Explicit CLI flags keep winning: a "yes" never re-enables a
+    # component opted out by flag; a "no" skips everything not already
+    # skipped.
+    _bundle_parts="companion skill + REA + drawio"
+    [ "$NO_SKILL" = true ] && _bundle_parts="REA + drawio"
+    _bundles=true
+    if [ "$NO_BUNDLES" = true ]; then
+      _bundles=false          # the explicit CLI opt-out wins
+    elif [ "$INSTALL_OPENCODE" = true ] || [ "$INSTALL_CODEX" = true ] || [ "$INSTALL_CLAUDE_CODE" = true ] || [ "$INSTALL_PI" = true ]; then
+      echo ""
+      if prompt_yesno "Install agent bundles (${_bundle_parts})? " y; then
+        _bundles=true
+      else
+        _bundles=false
+      fi
+    else
+      _bundles=false          # no coding tools → nothing to install into
+    fi
+
     # ── Show selected scope ──
     echo ""
     log_info "Installation scope:"
@@ -547,12 +571,15 @@ if [ "$TOOL_SPECIFIED" = false ] && is_interactive && [ "$AUTO_YES" = false ]; t
     printf "    ${C_DIM}%-14s${C_RESET} %s\n" "Codex:"        "$([ "$INSTALL_CODEX" = true ] && _yes || _no)"
     printf "    ${C_DIM}%-14s${C_RESET} %s\n" "Claude Code:"  "$([ "$INSTALL_CLAUDE_CODE" = true ] && _yes || _no)"
     printf "    ${C_DIM}%-14s${C_RESET} %s\n" "Pi:"           "$([ "$INSTALL_PI" = true ] && _yes || _no)"
-    # Bundles install with step 04's defaults; the opt-out is --no-bundles
-    # (04's interactive menu is bypassed under bootstrap's AUTO_YES).
-    if [ "$NO_BUNDLES" = true ]; then
-      printf "    ${C_DIM}%-14s${C_RESET} %b\n" "Agent bundles:" "${C_DIM}no (--no-bundles)${C_RESET}"
+    # Bundles reflect the explicit prompt above (or the --no-* flags).
+    if [ "$_bundles" = true ]; then
+      if [ "$NO_SKILL" = true ]; then
+        printf "    ${C_DIM}%-14s${C_RESET} %b\n" "Agent bundles:" "yes — REA + drawio (companion skill skipped: --no-skill)"
+      else
+        printf "    ${C_DIM}%-14s${C_RESET} %b\n" "Agent bundles:" "yes — companion skill + REA + drawio (installs Node 22 if missing)"
+      fi
     else
-      printf "    ${C_DIM}%-14s${C_RESET} %b\n" "Agent bundles:" "companion skill + REA + drawio (installed by step 04 — opt out with --no-bundles; installs Node 22 if missing)"
+      printf "    ${C_DIM}%-14s${C_RESET} %b\n" "Agent bundles:" "${C_DIM}no${C_RESET}"
     fi
 
     # ── Selection-driven prerequisite summary (prereq → needed by) ──
@@ -578,13 +605,17 @@ if [ "$TOOL_SPECIFIED" = false ] && is_interactive && [ "$AUTO_YES" = false ]; t
     [ "$INSTALL_OPENCODE" = true ]    && printf "    ${C_DIM}%-14s %s${C_RESET}\n" "bun"        "— opencode"
     [ -n "$NPM_TOOLS" ]               && printf "    ${C_DIM}%-14s %s${C_RESET}\n" "npm/node"   "— $NPM_TOOLS"
     [ "$INSTALL_CODEX" = true ]       && printf "    ${C_DIM}%-14s %s${C_RESET}\n" "bubblewrap" "— codex"
-    if [ "$NO_BUNDLES" = false ] && { [ "$INSTALL_OPENCODE" = true ] || [ "$INSTALL_CODEX" = true ] || [ "$INSTALL_CLAUDE_CODE" = true ] || [ "$INSTALL_PI" = true ]; }; then
+    if [ "$_bundles" = true ]; then
       printf "    ${C_DIM}%-14s %s${C_RESET}\n" "node" "— agent bundles (>=22.23.4)"
     fi
 
     # ── Confirm selection before proceeding ──
     echo ""
     if prompt_yesno "Proceed with this selection?" y; then
+      # Commit the bundle choice only on the accepted selection: "no"
+      # skips everything 04 would install (the companion skill rides
+      # --no-skill, REA + drawio ride --no-bundles).
+      [ "$_bundles" = false ] && { NO_BUNDLES=true; NO_SKILL=true; }
       break
     fi
     log_info "Let's try again."

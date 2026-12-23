@@ -34,8 +34,9 @@ input — first multimodal model)
 
 The bootstrap script is the only installation method. It handles
 everything — prerequisites, Docker stack, coding tools, virtual keys,
-the companion skill + agent tool bundles (installed by step 04; opt out
-with `--no-skill`/`--no-bundles`), then validation.
+the companion skill + agent tool bundles (installed by step 04 — an
+explicit prompt in bootstrap's menu, default yes; opt out with
+`--no-skill`/`--no-bundles`), then validation.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/wallacelw/oh-my-coding-maas-gateway/main/scripts/bootstrap.sh | bash
@@ -46,8 +47,9 @@ Bootstrap will collect your Huawei MaaS API key (validated prompt, or
 menu to select which coding tools to install, auto-install prerequisites,
 deploy the proxy + observability stack, configure each tool with its own
 virtual key, install the companion skill
-and agent tool bundles (step 04's defaults; opt out with
-`--no-skill`/`--no-bundles`), then run validation. Bootstrap's menus are the only
+and agent tool bundles (step 04 — prompted in bootstrap's menu, default
+yes; opt out with `--no-skill`/`--no-bundles`), then run validation.
+Bootstrap's menus are the only
 interactive part — the pipeline itself runs non-interactive.
 
 ### Non-interactive
