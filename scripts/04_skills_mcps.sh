@@ -606,7 +606,7 @@ bundle_rea_run() {
   local expected="$REA_AGENTS_VERSION"
   local rea_ver=""
   local rea_just_installed=false
-  rea_ver=$(rea --version 2>/dev/null | sed 's/^v//' | tr -d '[:space:]' || true)
+  rea_ver=$(rea_reported_version)
 
   if [ "$rea_ver" != "$expected" ]; then
     if [ "$DRY_RUN" = true ]; then
@@ -614,7 +614,16 @@ bundle_rea_run() {
     else
       if npm_install_global "rea-agents@$expected"; then
         hash -r 2>/dev/null || true
-        rea_ver=$(rea --version 2>/dev/null | sed 's/^v//' | tr -d '[:space:]' || true)
+        rea_ver=$(rea_reported_version)
+        # The install is only done when rea actually reports the pin —
+        # npm's rc 0 says nothing about runnability (a shadowing too-old
+        # node or a stale shadowing binary both pass npm and break rea).
+        if [ "$rea_ver" != "$expected" ]; then
+          log_warn "  rea-agents installed but reports '${rea_ver:-none}' != $expected — skipping REA bundle"
+          REA_FAIL=$((REA_FAIL + 1))
+          REA_STATUS="install-failed"
+          return 1
+        fi
         # A version change must force re-registration for every tool: the
         # existing registrations pin the OLD binary's absolute path (rea
         # setup registers `command: <path-to-rea>, mcp`), so skipping setup

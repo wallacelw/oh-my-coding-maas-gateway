@@ -86,6 +86,39 @@ compose_image_tag() {
   esac
 }
 
+# rea_reported_version
+#   Print the version rea-agents actually reports, launched the way its MCP
+#   registrations launch it: through an explicit node binary, never via the
+#   `rea` shebang. The shebang re-resolves node from PATH, which the too-old
+#   pi-managed node shadows in fresh shells — rea then fails to run and the
+#   version reads as '' (the H2 validation failure), even though every agent
+#   still works (rea setup pins the node into each registration). Candidate
+#   order matches prereq_ensure_node_mcp (system node first, pi-managed
+#   skipped, floor >= NODE_MCP_MIN_VERSION) — the same node rea setup ran
+#   under, i.e. the one the registrations pin. Falls back to plain
+#   `rea --version` when no node meets the floor. Empty output = rea not
+#   runnable (not installed, or no usable node).
+rea_reported_version() {
+  local rea_bin cand ver node_bin=""
+  rea_bin=$(command -v rea 2>/dev/null || true)
+  [ -n "$rea_bin" ] || return 0
+  for cand in /usr/bin/node /usr/local/bin/node "$(command -v node 2>/dev/null || true)"; do
+    [ -n "$cand" ] && [ -x "$cand" ] || continue
+    case "$(readlink -f "$cand" 2>/dev/null || echo "$cand")" in
+      */pi-node/*) continue ;;
+    esac
+    ver=$("$cand" --version 2>/dev/null | sed 's/^v//' | tr -d '[:space:]')
+    [ -n "$ver" ] && version_ge "$ver" "${NODE_MCP_MIN_VERSION:-22.23.4}" || continue
+    node_bin="$cand"
+    break
+  done
+  if [ -n "$node_bin" ]; then
+    "$node_bin" "$rea_bin" --version 2>/dev/null | sed 's/^v//' | tr -d '[:space:]' || true
+  else
+    rea --version 2>/dev/null | sed 's/^v//' | tr -d '[:space:]' || true
+  fi
+}
+
 # ── Print one aligned table row ──
 # Empty value → dim "(not installed)".
 # Usage: _version_row "label" "value"

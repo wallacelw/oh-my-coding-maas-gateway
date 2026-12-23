@@ -1651,9 +1651,15 @@ if [ "$RUN_BUNDLES" = true ]; then
       pass "REA bundle not installed (optional — install via 04_skills_mcps.sh)"
     else
       if command -v rea &>/dev/null; then
-        REA_V=$(rea --version 2>/dev/null | sed 's/^v//' | tr -d '[:space:]' || true)
+        # Launch rea the way its registrations do (explicit node, not the
+        # shebang): a too-old PATH node (pi's) makes `rea --version` read
+        # '' while the agents still work — the pinned-node launch reads
+        # the true version.
+        REA_V=$(rea_reported_version)
         if [ "$REA_V" = "$REA_AGENTS_VERSION" ]; then
           pass "rea-agents $REA_V (pinned $REA_AGENTS_VERSION)"
+        elif [ -z "$REA_V" ]; then
+          fail "rea-agents version undetectable — rea cannot run (no node >= $NODE_MCP_MIN_VERSION on PATH; the registrations pin their own node — re-run scripts/04_skills_mcps.sh)"
         else
           fail "rea-agents version '$REA_V' != pinned $REA_AGENTS_VERSION"
         fi

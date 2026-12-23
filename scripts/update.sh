@@ -221,7 +221,7 @@ check_components() {
   # 5b. rea-agents (bundle pin — drift display only, never auto-updated;
   # pins move via repo releases, restore via 04_skills_mcps.sh --refresh-only)
   name="rea-agents"
-  cur=$(rea --version 2>/dev/null | sed 's/^v//' | tr -d '[:space:]' || echo "")
+  cur=$(rea_reported_version)
   new="$REA_AGENTS_VERSION"
   method="bundle-pin"
   _store_component "$name" "$cur" "$new" "$method" "tool"

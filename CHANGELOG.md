@@ -5,6 +5,49 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.19] - 2026-12-24
+
+### The rea version detection reads '' on pi-shadowed machines — the check now launches rea the way the registrations do
+
+Found in review (the user's fresh-machine install): validation reported
+"✗ rea-agents version '' != pinned 6.10.1" after a bootstrap install,
+reading like a non-pinned install. The diagnosis: the install WAS pinned
+(npm gets rea-agents@6.10.1) and the registrations were always safe —
+rea setup pins `command: [/usr/bin/node, /usr/bin/rea, mcp]` in all four
+client formats (verified live). What broke is the DETECTION: `rea
+--version` launches rea via its `#!/usr/bin/env node` shebang, which
+re-resolves node from PATH — and pi's installer puts its too-old managed
+node first on PATH in fresh shells (03d's own hint admits the .bashrc
+entry). Under the old node rea crashes, stdout is empty, and the version
+reads as ''. The check was testing a different launch path than the
+agents actually use.
+
+- **rea_reported_version()** (helpers/versions.sh): the shared reader
+  that launches rea through an explicit floor-qualified node (candidate
+  order matches prereq_ensure_node_mcp: system node first, pi-managed
+  skipped, >= NODE_MCP_MIN_VERSION) — the same node rea setup ran under,
+  i.e. the one the registrations pin. Replaces all four former
+  `rea --version` sites: 05's H2 check, update.sh's version reader (its
+  rea row read "(not installed)" on shadowed machines and re-installed
+  on every update run), 04's pre-install detection and post-install
+  re-read.
+- **04 now verifies the version after install**: npm's rc 0 says nothing
+  about runnability — a shadowing stale binary or a broken node would
+  previously register a broken rea silently; now the bundle fails loudly
+  ("installed but reports 'X' != pin — skipping REA bundle").
+- **05's H2 empty case** now fails with the real diagnosis (no usable
+  node; the registrations pin their own — re-run 04) instead of the
+  confusing "version ''".
+
+Proof: a faithful shadow simulation (a crashing old node first on PATH):
+the old detection reads '' (the user's exact failure); the helper reads
+6.10.1 under the same shadow. update.sh's row reads 6.10.1 / up to date
+(pinned); 04's dry-run reads "already installed"; validation 187/0/0
+with H2 passing via the registration's launch path. H7 (rea doctor)
+already forced the registered node's PATH — H2 was the missed site.
+Nothing to repair on the affected machine: the install and registrations
+were always correct; the fix is detection-only.
+
 ## [2.6.18] - 2026-12-24
 
 ### The agent bundles become an explicit prompt in bootstrap's scope menu
