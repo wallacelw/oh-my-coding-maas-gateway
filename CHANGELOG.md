@@ -5,6 +5,52 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.7] - 2026-12-23
+
+### litellm 1.114.1 → 1.115.0 (the homologated bump — the accounting change watched)
+
+The biggest review of the round: a MINOR (via 1.114.2). The headline
+upstream change is `fix(accounting)!: use the spend queues for ordinary
+requests unless use_spend_logs_ledger is true` — the spend-log write
+path this stack's caching verification reads.
+
+- **The accounting gate passed**: both wire formats' rows land in
+  LiteLLM_SpendLogs with the correct model (`custom_openai/glm-5.3`,
+  call_type `anthropic_messages` for the passthrough) and the metadata
+  jsonb fully intact — `usage_object` (with
+  `prompt_tokens_details.cached_tokens` and the nested
+  `cache_read_input_tokens`), `cost_breakdown`. The caching instrument
+  survives. Observable
+  change: rows now flush on the queue's ~10s cadence instead of
+  per-request (a row appeared ~13s after its request; worst-case lag
+  runs to ~25s) — verification reads should wait a beat longer.
+- **Both 1.114.2 "action required" features are non-events**: spend
+  reconciliation and prompt-cache alerts (now behind
+  `LITELLM_ENABLE_EXPERIMENTAL_*` flags) — this stack uses neither.
+  The two other `!`-marked upstream changes are non-events too:
+  native `/v1/responses` reasoning-mode checks (our OpenAI-format
+  deployments ride the `use_chat_completions_api` bridge; the
+  passthrough declares no `/v1/responses`) and gateway artifacts
+  (unused).
+- **Gateway-relevant fixes absorbed**: pass-through grant/deny
+  matching on the forwarded route, `/v1/messages` SSE lines without a
+  space after the colon (streaming smoke: 10 SSE events, full
+  lifecycle), recovered-provider-400 reporting on `/v1/messages`,
+  key-hash stamping into `metadata.user_id`, per-output-token
+  streaming-latency measurement.
+- **Verified on 1.115.0**: chat + messages requests answer; the full
+  validation **187/0/0** (A-section health, A5b passthrough smokes,
+  the pricing-drift check against the running container's cost map);
+  **all 20 dashboard metric families alive** (the upstream-removed
+  `litellm_proxy_failed_request_metric_total` is used by no panel);
+  the 43-panel dashboard intact. Pre-upgrade pg_dump banked
+  (690MB, 125 tables + 8 views).
+- Rollback: revert the compose pin to v1.114.1 and `docker compose
+  up -d litellm`. The DB schema DID move (1.115.0's migrations add 6
+  tables — Artifact*/ChatUI*/OrganizationBudgetEmail); a pin-revert
+  leaves them orphaned and harmless (1.114.1 ignores them) — restore
+  the dump only if a clean schema is wanted.
+
 ## [2.6.6] - 2026-12-23
 
 ### grafana 13.4.0 → 13.4.1 (the homologated bump — security first)

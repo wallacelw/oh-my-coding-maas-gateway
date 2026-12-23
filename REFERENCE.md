@@ -602,8 +602,8 @@ touching queries.
 
 **Metric families** (semantics verified against the v1.113.2 source in
 the 2b review — `docs/review/archive/stage-2/2b-grafana-dashboard.md`;
-re-verified live on v1.114.1 at the 2.6.1 bump — every dashboard
-expression's metric still exports series):
+re-verified live on v1.115.0 at the 2.6.7 bump — all 20 dashboard
+families still export series):
 
 | Family | What it measures | Key labels |
 |--------|------------------|------------|
