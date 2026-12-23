@@ -159,7 +159,7 @@ if [ "$SELFTEST" = true ]; then
   _st_merge "merge: plugins only when .plugins is absent" \
     '{"plugins":["kept"]}' \
     '{}' \
-    '["oh-my-opencode-slim@3.0.9"]' \
+    '["oh-my-opencode-slim@3.0.10"]' \
     '{"plugins":["kept"]}'
   if [ "$ST_FAILURES" -eq 0 ]; then
     log_done "selftest passed (7 fixtures)"

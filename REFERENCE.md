@@ -728,8 +728,9 @@ prefix (preset name indicates LiteLLM proxy vs direct MaaS).
 Council Mode seats (3-councillor consensus): alpha = glm-5.3, beta =
 glm-5.3, gamma = deepseek-v4.1-flash-1017 (all `high`).
 
-> **Note:** glm-5.3 always thinks (cannot disable); `low` = enhanced,
-> `high` = deep. deepseek-v4.1-flash-1017 thinking mode is configurable
+> **Note:** glm-5.3 always thinks (cannot disable); `low` = lightweight,
+> `high` = enhanced, `max` = deep (the official mapping).
+> deepseek-v4.1-flash-1017 thinking mode is configurable
 > (96K max reasoning length); its variant mapping is unverified and may
 > be silently ignored.
 
@@ -924,7 +925,8 @@ Claude Code CLI connects to LiteLLM via the Anthropic Messages API. The
 claude-* deployments use the passthrough (not the `anthropic/` SDK
 transform, which strips `cache_control`): Claude Code's cache breakpoints
 reach MaaS intact, and warm requests bill at the cache-read price
-(~5× cheaper than full input on the ~23k-token prefix). MaaS's anthropic
+(~5× cheaper than full input on the ~15.7k-token prefix, re-measured
+at the project 2.6.10 bump — 98.1% cache-read). MaaS's anthropic
 endpoint honors **explicit system-block** prefix caching for prefixes
 ≥ ~2,048 tokens (no automatic caching; message-block placement not
 honored as tested; `cache_creation_input_tokens` never reports writes —

@@ -302,6 +302,11 @@ The response is a bare JSON array, newest first, up to 10000 entries. A
 `startTime` is an ISO 8601 UTC string; `spend` is USD; `cache_hit` is a
 string (`"True"`/`"False"`/`"None"`), not a boolean.
 
+**Flush delay (litellm 1.115.0+)**: spend rows flush on a ~10s async
+queue cadence (worst case ~25s) — a request made in the last few
+seconds may not have a row yet. Wait ~15s before judging a
+just-made request.
+
 **Off-peak window**: deepseek-v4.1-flash-1017 bills at 50% of peak rates,
 from 13:00 to 00:00 UTC (21:00–07:59 Beijing). glm-5.3 has flat pricing
 (no off-peak discount). LiteLLM checks the window when the request

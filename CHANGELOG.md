@@ -5,6 +5,39 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.12] - 2026-12-23
+
+### The round's closing polish — the repo layer vs the 2.6.6–2.6.11 deltas
+
+A delta review of the repo's own layer (validator + scripts + docs)
+against the round's six behavioral deltas. The validator came back
+clean — it never reads spend logs (all smokes are direct HTTP curls;
+the pricing-drift check reads the in-container cost map), so the
+1.115.0 flush cadence creates no flakiness; the 43-panel count, the
+removed-metric sweep, the DB-schema claims, and the codex advisory
+surfaces all verified current. The fixes landed:
+
+- **SKILL.md's spend-verification runbook** (the review's HIGH): the
+  procedure's whole point is judging a just-made request, but since
+  litellm 1.115.0 rows flush on a ~10s async queue cadence (worst
+  case ~25s) — a reader checking seconds after a request would see
+  no row and conclude the billing failed. The flush-delay note added.
+- **REFERENCE's caching prose** (MEDIUM): the stale 3c-era
+  ~23k-token figure → the 2.6.10 re-measurement (~15.7k prefix, 98.1%
+  cache-read); TOOLS.md's caching cell now carries the ~10s flush
+  hint too.
+- **REFERENCE's effort-mapping straggler** (pre-existing, the 3d
+  sweep's miss): "`low` = enhanced, `high` = deep" → the official
+  mapping (`low` = lightweight, `high` = enhanced, `max` = deep).
+- **03a's selftest fixture** bumped to the 3.0.10 string (cosmetic —
+  a fresh reader mistook the synthetic 3.0.9 input for a stale pin).
+- **TOOLS.md's status header** — the thrice-flagged "verified against
+  the 2.5.0 stack" line now says "re-verified per component bump
+  through the project 2.6.11" (closes the recurring ride-next-bump
+  item).
+
+Verified: 03a's selftest 7 fixtures; the full validation **187/0/0**.
+
 ## [2.6.11] - 2026-12-23
 
 ### pi 1.10.0 → 1.11.0 (the homologated bump — the round closes)
