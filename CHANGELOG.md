@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.6] - 2026-12-23
+
+### grafana 13.4.0 → 13.4.1 (the homologated bump — security first)
+
+The first unit of the second homologation round (the council-confirmed
+order, grafana pulled ahead of litellm because this patch is a pure
+security release). Seven CVEs fixed upstream (Git Sync, provisioning,
+dashboards — including a constant-variable self-reference crash — and
+public dashboards cross-org rendering), none exploitable on this
+stack's localhost-only, single-admin deployment, but security patches
+don't linger behind a six-unit sequence.
+
+- **Verified on 13.4.1**: container healthy; the 43-panel dashboard
+  provisioned and intact through the restart (the 2.6.5 recalibration
+  survives — RPM thresholds 140/200 read back through the API); the
+  full validation **187/0/0** (C-section: Grafana reachable,
+  Prometheus datasource, panel count).
+- Applied via update.sh's compose-pin path (pull + restart); the
+  versions.sh example-tag comment refreshed to 13.4.1.
+- Rollback: revert the compose pin to 13.4.0 and `docker compose up -d
+  grafana`.
+
 ## [2.6.5] - 2026-12-22
 
 ### The council polish pass — staleness swept, three units, one batch

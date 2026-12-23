@@ -123,7 +123,7 @@ services:
     init: true
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
-    image: grafana/grafana:13.4.0
+    image: grafana/grafana:13.4.1
     container_name: litellm_grafana
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:3000:3000"

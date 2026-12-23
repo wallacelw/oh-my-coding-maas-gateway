@@ -74,7 +74,7 @@ slim_version() {
 # compose_image_tag <service> [compose_file]
 #   Print the image tag pinned in docker-compose.yml for one of
 #   litellm|postgres|prometheus|grafana, exactly as written (leading "v"
-#   preserved — e.g. v1.114.1, 16.16-alpine3.25, v3.17.0, 13.4.0).
+#   preserved — e.g. v1.114.1, 16.16-alpine3.25, v3.17.0, 13.4.1).
 compose_image_tag() {
   local svc="$1" compose_file="${2:-${PROJECT_DIR:-.}/docker-compose.yml}"
   case "$svc" in
