@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.16] - 2026-12-24
+
+### Fix: the spinner's completion line left the frame's tail behind
+
+The 2.6.15 spinner's "done" line was shorter than the final spinner
+frame, so the frame's tail survived the carriage return — users saw
+"Pulling PostgreSQL 16.16-alpine3.25... dones]" instead of a clean
+done. The completion lines now carry the elapsed ("done [42s]") —
+the step's duration is the last useful thing to say, and the longer
+line also fully overwrites the frame (self-clearing, no escape
+sequences needed). The failed line matches ("failed [12s]").
+
+Verified by terminal emulation (the rendered line = content after the
+last carriage return): fast step done [0s], two-second step
+done [2s], failing step failed [0s] — all clean, no residue.
+
 ## [2.6.15] - 2026-12-24
 
 ### Show the image pull — per-service progress + elapsed seconds on every spinner

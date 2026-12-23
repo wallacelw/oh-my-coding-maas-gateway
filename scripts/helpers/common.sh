@@ -371,10 +371,14 @@ run_with_spinner() {
     i=$((i + 1))
   done
   wait $pid && rc=0 || rc=$?
+  # The completion lines carry the elapsed ("done [42s]") — the step's
+  # duration is the last useful thing to say, and the longer line also
+  # fully overwrites the final spinner frame (a bare "done" left the
+  # frame's tail behind: "dones]").
   if [ $rc -eq 0 ]; then
-    printf "\r  ${C_DIM}%s... ${C_GREEN}done${C_RESET}\n" "$msg" >&2
+    printf "\r  ${C_DIM}%s... ${C_GREEN}done${C_RESET} ${C_DIM}[%ds]${C_RESET}\n" "$msg" "$((i * 3 / 10))" >&2
   else
-    printf "\r  ${C_DIM}%s... ${C_RED}failed${C_RESET}\n" "$msg" >&2
+    printf "\r  ${C_DIM}%s... ${C_RED}failed${C_RESET} ${C_DIM}[%ds]${C_RESET}\n" "$msg" "$((i * 3 / 10))" >&2
     # Show captured output on failure for debugging
     if [ -s "$tmpfile" ]; then
       echo -e "  ${C_DIM}--- output ---${C_RESET}" >&2
