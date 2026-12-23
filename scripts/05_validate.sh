@@ -1659,7 +1659,7 @@ if [ "$RUN_BUNDLES" = true ]; then
         if [ "$REA_V" = "$REA_AGENTS_VERSION" ]; then
           pass "rea-agents $REA_V (pinned $REA_AGENTS_VERSION)"
         elif [ -z "$REA_V" ]; then
-          fail "rea-agents version undetectable — rea cannot run (no node >= $NODE_MCP_MIN_VERSION on PATH; the registrations pin their own node — re-run scripts/04_skills_mcps.sh)"
+          fail "rea-agents version undetectable — rea not runnable via any resolved node (the registrations pin their own node — re-run scripts/04_skills_mcps.sh)"
         else
           fail "rea-agents version '$REA_V' != pinned $REA_AGENTS_VERSION"
         fi

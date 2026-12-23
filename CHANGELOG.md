@@ -48,6 +48,18 @@ already forced the registered node's PATH — H2 was the missed site.
 Nothing to repair on the affected machine: the install and registrations
 were always correct; the fix is detection-only.
 
+Oracle pass: approved, 0 HIGH — the claims reproduce exactly; all seven
+focus points verified (sourcing order, the helper's guards, 04's return-1
+callers, H2's branch order, update.sh's empty row, the candidate-order
+match with prereq_ensure_node_mcp, no uncovered rea sites). Its MEDIUM
+(the helper's unguarded version capture — a latent set -e trap
+contradicting versions.sh's own contract) fixed with the || true guard,
+proven under set -euo pipefail + the shadow; two LOWs landed (the
+pi-managed-skip simplification comment, H2's empty-case wording), two
+deferred (the write-only REA_STATUS/DRAWIO_STATUS dead state —
+pre-existing; 04's summary gap on the new failure branch — the warn
+covers it).
+
 ## [2.6.18] - 2026-12-24
 
 ### The agent bundles become an explicit prompt in bootstrap's scope menu

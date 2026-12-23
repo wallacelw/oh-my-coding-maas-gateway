@@ -104,10 +104,14 @@ rea_reported_version() {
   [ -n "$rea_bin" ] || return 0
   for cand in /usr/bin/node /usr/local/bin/node "$(command -v node 2>/dev/null || true)"; do
     [ -n "$cand" ] && [ -x "$cand" ] || continue
+    # Simplified pi-managed skip (prereqs' _node_mcp_is_pi_managed also
+    # excludes ~/.pi and honors XDG; update.sh does not source prereqs.sh,
+    # so the full check cannot be shared — the floor check below remains
+    # the real guard either way).
     case "$(readlink -f "$cand" 2>/dev/null || echo "$cand")" in
       */pi-node/*) continue ;;
     esac
-    ver=$("$cand" --version 2>/dev/null | sed 's/^v//' | tr -d '[:space:]')
+    ver=$("$cand" --version 2>/dev/null | sed 's/^v//' | tr -d '[:space:]' || true)
     [ -n "$ver" ] && version_ge "$ver" "${NODE_MCP_MIN_VERSION:-22.23.4}" || continue
     node_bin="$cand"
     break
