@@ -228,7 +228,7 @@ if [ "$NEED_INSTALL" = true ]; then
     if curl -fsSL --max-time 30 "$OPENCODE_INSTALL_URL" -o "$TMPFILE"; then
       # The installer supports --version <version> — install the
       # homologated OPENCODE_VERSION, never upstream latest.
-      run_filtered "opencode:installer" bash "$TMPFILE" --version "$OPENCODE_VERSION"
+      run_with_spinner "Installing opencode" run_filtered "opencode:installer" bash "$TMPFILE" --version "$OPENCODE_VERSION"
       # opencode installer adds to .bashrc but not current shell
       [ -d "$HOME/.opencode/bin" ] && export PATH="$HOME/.opencode/bin:$PATH"
       hash -r 2>/dev/null || true
@@ -433,7 +433,6 @@ else
 fi
 
 # ── 5. Install oh-my-opencode-slim plugin ──
-log_info "Installing oh-my-opencode-slim plugin (v${SLIM_VERSION})..."
 # Detect the installed slim version: prefer the $schema pin our slim config
 # carries (oh-my-opencode-slim@X.Y.Z); fall back to the npm cache marker dir for
 # fresh configs that are not on disk yet. Skip only on an exact match — an
@@ -450,7 +449,7 @@ fi
 if [ "$INSTALLED_SLIM" = "$SLIM_VERSION" ]; then
   log_ok "Plugin v${SLIM_VERSION} already installed — skipping"
 else
-  run_filtered "slim" bunx "oh-my-opencode-slim@${SLIM_VERSION}" install --no-tui
+  run_with_spinner "Installing oh-my-opencode-slim plugin (v${SLIM_VERSION})" run_filtered "slim" bunx "oh-my-opencode-slim@${SLIM_VERSION}" install --no-tui
   log_ok "Plugin installed."
 fi
 
@@ -487,5 +486,5 @@ else
 fi
 
 echo ""
-log_step "opencode installation complete"
+log_ok "opencode installation complete"
 log_dim "Preset: LiteLLM-Default — glm-5.3 orchestrator/oracle + council alpha/beta, deepseek-v4.1-flash-1017 for all other agents"

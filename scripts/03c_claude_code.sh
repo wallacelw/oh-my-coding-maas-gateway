@@ -75,7 +75,6 @@ else
 fi
 
 # ── 2. Install Claude Code CLI ──
-log_info "Installing Claude Code CLI..."
 if ! command -v claude &>/dev/null; then
   if [ "$DRY_RUN" = true ]; then
     log_info "Would run: npm install -g @anthropic-ai/claude-code@$CLAUDE_CODE_VERSION (the homologated pin)"

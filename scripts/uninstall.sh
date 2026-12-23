@@ -197,13 +197,13 @@ if [ "$TOOL_SPECIFIED" = false ] \
     echo ""
     log_step "Select what to uninstall"
     echo ""
-    echo -e "  ${C_BOLD}1${C_RESET}  opencode"
-    echo -e "  ${C_BOLD}2${C_RESET}  Codex CLI"
-    echo -e "  ${C_BOLD}3${C_RESET}  Claude Code CLI"
-    echo -e "  ${C_BOLD}4${C_RESET}  Pi agent"
-    echo -e "  ${C_BOLD}5${C_RESET}  All coding agents (binaries + configs)"
-    echo -e "  ${C_BOLD}6${C_RESET}  Docker stack (containers + volumes + images)"
-    echo -e "  ${C_BOLD}7${C_RESET}  Everything (agents + Docker + repo)"
+    echo -e "  ${C_BOLD}1)${C_RESET} opencode"
+    echo -e "  ${C_BOLD}2)${C_RESET} Codex CLI"
+    echo -e "  ${C_BOLD}3)${C_RESET} Claude Code CLI"
+    echo -e "  ${C_BOLD}4)${C_RESET} Pi agent"
+    echo -e "  ${C_BOLD}5)${C_RESET} All coding agents (binaries + configs)"
+    echo -e "  ${C_BOLD}6)${C_RESET} Docker stack (containers + volumes + images)"
+    echo -e "  ${C_BOLD}7)${C_RESET} Everything (agents + Docker + repo)"
     echo -e "  ${C_DIM}Or combine: 1,2,6 (opencode + codex + Docker)${C_RESET}"
     echo ""
     echo -n "  Choice: "
@@ -320,6 +320,7 @@ log_info "Will remove: $SUMMARY"
 
 if [ "$SKIP_CONFIRM" = false ] && [ "$DRY_RUN" = false ]; then
   if is_interactive; then
+    echo ""
     if ! prompt_yesno "Proceed with uninstall?" n; then
       log_info "Aborted."
       exit 0
@@ -366,7 +367,7 @@ if [ "$REMOVE_OPENCODE" = true ]; then
     elif [ "${SKIP_CONFIRM:-false}" = true ] || [ "${AUTO_YES:-false}" = true ]; then
       rm -rf "$HOME/.local/share/opencode"
       log_ok "Removed session data: $HOME/.local/share/opencode/"
-    elif is_interactive && prompt_yesno "Remove opencode session data at ~/.local/share/opencode? (sessions + storage — kept by default)" n; then
+    elif is_interactive && { echo ""; prompt_yesno "Remove opencode session data at ~/.local/share/opencode? (sessions + storage — kept by default)" n; }; then
       rm -rf "$HOME/.local/share/opencode" && log_ok "Removed session data: $HOME/.local/share/opencode/"
     else
       log_dim "Keeping session data: $HOME/.local/share/opencode/ (default — remove manually if wanted)"
@@ -385,7 +386,7 @@ if [ "$REMOVE_OPENCODE" = true ]; then
       if [ "${SKIP_CONFIRM:-false}" = true ] || [ "${AUTO_YES:-false}" = true ]; then
         rm -rf "$HOME/.bun"
         log_ok "Removed bun runtime: $HOME/.bun/"
-      elif is_interactive && prompt_yesno "Remove bun runtime (~/.bun)? (installed for slim's bunx — may be used by other projects)" n; then
+      elif is_interactive && { echo ""; prompt_yesno "Remove bun runtime (~/.bun)? (installed for slim's bunx — may be used by other projects)" n; }; then
         rm -rf "$HOME/.bun" && log_ok "Removed bun runtime: $HOME/.bun/"
       else
         log_dim "Keeping bun runtime: $HOME/.bun/ (no other opencode component uses it)"
@@ -395,7 +396,7 @@ if [ "$REMOVE_OPENCODE" = true ]; then
       if [ "${SKIP_CONFIRM:-false}" = true ] || [ "${AUTO_YES:-false}" = true ]; then
         rm -rf "$HOME/.config/opencode/node_modules"
         log_ok "Removed plugin deps: $HOME/.config/opencode/node_modules/"
-      elif is_interactive && prompt_yesno "Remove opencode plugin node_modules? (may be used by other opencode projects)" n; then
+      elif is_interactive && { echo ""; prompt_yesno "Remove opencode plugin node_modules? (may be used by other opencode projects)" n; }; then
         rm -rf "$HOME/.config/opencode/node_modules" && log_ok "Removed plugin deps: $HOME/.config/opencode/node_modules/"
       else
         log_dim "Keeping plugin deps: $HOME/.config/opencode/node_modules/ (may be used by other opencode projects)"
@@ -500,7 +501,7 @@ if [ "$REMOVE_PI" = true ]; then
       rm -rf "$HOME/.local/share/pi-node"
       log_ok "Removed pi-managed Node.js: $HOME/.local/share/pi-node/"
       remove_bashrc_block "pi-node"
-    elif is_interactive && prompt_yesno "Remove pi-managed Node.js at ~/.local/share/pi-node? (may break other projects using it)" n; then
+    elif is_interactive && { echo ""; prompt_yesno "Remove pi-managed Node.js at ~/.local/share/pi-node? (may break other projects using it)" n; }; then
       rm -rf "$HOME/.local/share/pi-node"
       log_ok "Removed pi-managed Node.js: $HOME/.local/share/pi-node/"
       # Clean .bashrc entries for pi-node

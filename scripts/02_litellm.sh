@@ -55,6 +55,7 @@ case "$ROUTING_STRATEGY" in
 esac
 
 log_step "Step 02 — LiteLLM proxy + observability"
+[ "$DRY_RUN" = true ] && log_warn "DRY RUN — no changes will be made"
 
 # ── Prerequisites (system-level, not LiteLLM-specific) ──
 # Dry-run must be side-effect-free: never install packages or start daemons.
@@ -67,6 +68,7 @@ fi
 
 # ── Port conflict check ──
 echo ""
+log_info "Checking port conflicts (4000, 5432, 9090, 3000)..."
 our_containers=""
 our_containers_loaded=false
 for port in 4000 5432 9090 3000; do
@@ -431,8 +433,8 @@ else
   chmod 644 "$CONFIG_FILE"
   log_ok "Generated: $CONFIG_FILE"
 fi
-log_info "Deployments: ${TOTAL_DEPLOYMENTS} total (${MODEL_COUNT} models × 2 formats × 1 key)"
-log_info "Routing strategy: $ROUTING_STRATEGY"
+printf "  ${C_DIM}%-18s${C_RESET} %s\n" "Deployments:" "${TOTAL_DEPLOYMENTS} total (${MODEL_COUNT} models × 2 formats × 1 key)"
+printf "  ${C_DIM}%-18s${C_RESET} %s\n" "Routing strategy:" "$ROUTING_STRATEGY"
 echo ""
 log_info "Upstream capacity (per model, account-scoped):"
 for model_entry in "${MODELS[@]}"; do
@@ -444,14 +446,24 @@ done
 # Probe the key with a /models request. Failure aborts the install.
 # Never log the key value itself — only the env var name and HTTP status.
 if [ "$DRY_RUN" != true ]; then
-  log_info "Validating MaaS API key..."
   MAAS_BASE="${HUAWEI_MAAS_API_BASE:-https://api-ap-southeast-1.modelarts-maas.com/openai/v1}"
   MAAS_KEY="${HUAWEI_MAAS_API_KEY:-}"
   if [ -n "$MAAS_KEY" ]; then
-    HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" -m 10 "$MAAS_BASE/models" --config - 2>/dev/null <<CURLCFG
+    # Probe under a spinner; the probe writes the HTTP code to a temp file so
+    # the result survives the spinner's subshell. The ✓/⚠ handling stays below.
+    _maas_code_file=$(mktemp)
+    _probe_maas_key() {
+      local code
+      code=$(curl -s -o /dev/null -w "%{http_code}" -m 10 "$MAAS_BASE/models" --config - 2>/dev/null <<CURLCFG
 header = "Authorization: Bearer $MAAS_KEY"
 CURLCFG
-) || HTTP_CODE="000"
+) || code="000"
+      printf '%s' "$code" > "$_maas_code_file"
+    }
+    run_with_spinner "Validating MaaS API key" _probe_maas_key
+    HTTP_CODE=$(cat "$_maas_code_file" 2>/dev/null || echo "000")
+    [ -n "$HTTP_CODE" ] || HTTP_CODE="000"
+    rm -f "$_maas_code_file"
     if [ "$HTTP_CODE" = "200" ]; then
       log_ok "HUAWEI_MAAS_API_KEY valid"
     elif [ "$HTTP_CODE" = "401" ] || [ "$HTTP_CODE" = "403" ]; then
@@ -545,41 +557,40 @@ print_litellm_logs() {
   log_dim "  Last LiteLLM log lines:"
   docker logs --tail 12 litellm_proxy 2>&1 | while IFS= read -r line; do log_dim "    $line"; done || true
 }
-if curl -sf -m 15 "$LITELLM_URL/health/liveliness" &>/dev/null; then
-  log_ok "LiteLLM already healthy."
-else
-  log_info "Waiting for LiteLLM to become healthy (up to 180s)..."
-  waited=0
-  health_rc=1
+# The health poller: probes every 5s within the 180s budget; fails fast
+# with a taxonomy (1 = budget exhausted, 2 = crash-loop, 3 = DB-auth) so
+# the caller reports the specific, actionable failure. Runs under
+# run_with_spinner — the standard progress format (spinner + elapsed,
+# "done [Ns]" on completion).
+litellm_health_poll() {
+  local waited=0 _st _rc
   while [ $waited -lt 180 ]; do
-    if curl -sf -m 15 "$LITELLM_URL/health/liveliness" &>/dev/null; then
-      log_ok "LiteLLM healthy after ~${waited}s."
-      log_dim "  (docker ps health badge may lag up to ~70s — start_period 40s + interval 30s; the HTTP check above is authoritative)"
-      health_rc=0
-      break
-    fi
+    curl -sf -m 15 "$LITELLM_URL/health/liveliness" &>/dev/null && return 0
     # DB auth failure: the classic update-path desync (DB_PASSWORD no longer
     # matches the volume's first-init password) — waiting longer cannot help.
     # NOTE: no grep -q here — -q exits on first match, docker logs takes
     # SIGPIPE (141), and pipefail turns a MATCHED pattern into rc!=0.
     if docker logs --since 2m litellm_proxy 2>&1 | grep 'password authentication failed' &>/dev/null; then
-      health_rc=3
-      break
+      return 3
     fi
     # Crash-loop: a container that keeps restarting will never become healthy.
     _st="$(docker inspect litellm_proxy --format '{{.State.Status}}' 2>/dev/null || echo "")"
     _rc="$(docker inspect litellm_proxy --format '{{.RestartCount}}' 2>/dev/null || echo 0)"
     if [ "$_st" = "restarting" ] || [ "${_rc:-0}" -ge 2 ]; then
-      health_rc=2
-      break
+      return 2
     fi
-    printf "  ."
     sleep 5
     waited=$((waited + 5))
   done
-  echo ""
-  case "$health_rc" in
+  return 1
+}
+if curl -sf -m 15 "$LITELLM_URL/health/liveliness" &>/dev/null; then
+  log_ok "LiteLLM already healthy."
+else
+  run_with_spinner "Waiting for LiteLLM to become healthy (up to 180s)" litellm_health_poll && _health_rc=0 || _health_rc=$?
+  case "$_health_rc" in
     0)
+      log_dim "  (docker ps health badge may lag up to ~70s — start_period 40s + interval 30s; the HTTP check above is authoritative)"
       ;;
     3)
       log_error "LiteLLM cannot authenticate to PostgreSQL: 'password authentication failed'."

@@ -73,7 +73,6 @@ else
 fi
 
 # ── 2. Install Codex CLI ──
-log_info "Installing Codex CLI..."
 if ! command -v codex &>/dev/null; then
   if [ "$DRY_RUN" = true ]; then
     log_info "Would run: npm install -g @openai/codex@$CODEX_VERSION (the homologated pin)"

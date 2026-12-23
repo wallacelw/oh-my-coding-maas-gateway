@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.17] - 2026-12-24
+
+### The install-UX standardization — every long step spins, every completion carries its time
+
+The user watching a fresh-machine bootstrap asked for two things: the
+health wait still in the old dot-progression format ("standardize it —
+keep the done [time] format"), and a review of the rest of the
+pipeline's UI. A fresh-oracle audit against AGENTS.md's own CLI UX
+standards found 20 items; 16 landed. Skipped with reasons: the
+spinner's done [Ns] line IS the completion (the standardization
+itself), 05's "VALIDATION PASSED" is the canonical doc-load-bearing
+string, and the sub-second single-curl downloads the reviewer
+accepted as borderline.
+
+- **02's health wait**: the dot-progression is gone —
+  litellm_health_poll runs under the shared spinner ("Waiting for
+  LiteLLM to become healthy (up to 180s)... done [25s]"), the failure
+  taxonomy preserved (DB-auth → the ALTER USER recovery, crash-loop →
+  logs, budget-exhausted → the migration hint).
+- **The silent gaps, spun**: npm_install_global (all 5 call sites —
+  codex, claude-code, pi, rea-agents, @drawio/mcp), the opencode +
+  slim installs, the apt index update, the Docker daemon start (the
+  ~45s method chain), the pi.dev installer fallback, update.sh's
+  version check + docker pull. A fresh install now shows a spinner
+  with elapsed seconds at every step that takes more than a moment.
+- **The consistency fixes**: the DRY RUN banner standardized on
+  log_warn (01, 05 changed; 02 gained one); 01's summary pairs
+  re-aligned via printf %-22s (the column drift the user pasted);
+  02's label-value pairs via printf %-18s + the port-conflict
+  section header + the MaaS pre-flight spinner; 05's raw echo →
+  log_error + the C3 retry's dim progress line; 03a's completion
+  box → the single log_ok line (matching 03b/03c/03d); uninstall's
+  menu N) format + the [none] hint + blank lines before prompts.
+
+Verified: bash -n on all 11 files; the selftests (03a 7/7, update.sh
+19/19); the live re-runs (02's header/pairs/spinner/health fast path,
+01's aligned summary, update.sh's table after the spinner, 05's
+mutual-exclusion log_error + exit 1); the full validation **187/0/0**.
+
 ## [2.6.16] - 2026-12-24
 
 ### Fix: the spinner's completion line left the frame's tail behind

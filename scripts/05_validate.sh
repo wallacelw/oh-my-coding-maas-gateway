@@ -84,7 +84,7 @@ MODE_COUNT=0
 [ "$CLAUDE_CODE_ONLY" = true ] && MODE_COUNT=$((MODE_COUNT + 1))
 [ "$PI_ONLY" = true ] && MODE_COUNT=$((MODE_COUNT + 1))
 if [ "$MODE_COUNT" -gt 1 ]; then
-  echo "ERROR: --litellm-only, --opencode-only, --codex-only, --claude-code-only, and --pi-only are mutually exclusive." >&2
+  log_error "--litellm-only, --opencode-only, --codex-only, --claude-code-only, and --pi-only are mutually exclusive."
   exit 1
 fi
 
@@ -186,7 +186,7 @@ source_env "$PROJECT_DIR"
 
 log_step "oh-my-coding-maas-gateway — Validation"
 if [ "$DRY_RUN" = true ]; then
-  log_dim "(DRY RUN — network checks skipped)"
+  log_warn "DRY RUN — no changes will be made"
 fi
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -1062,7 +1062,7 @@ if [ "$RUN_OBSERVABILITY" = true ]; then
       if [ "$SCRAPE_COUNT" = "1" ]; then
         break
       fi
-      [ "$_attempt" -lt 3 ] && sleep 5
+      [ "$_attempt" -lt 3 ] && { log_dim "  waiting for first scrape..."; sleep 5; }
     done
     if [ "$SCRAPE_COUNT" = "1" ]; then
       pass "Prometheus is scraping LiteLLM (up=1)"

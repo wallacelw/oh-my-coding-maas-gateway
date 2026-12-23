@@ -136,7 +136,13 @@ if ! command -v pi &>/dev/null; then
           rm -f "$PI_INSTALLER_TMP"; exit 1
         fi
         PI_LOG=$(mktemp)
-        setsid -w sh "$PI_INSTALLER_TMP" </dev/null >"$PI_LOG" 2>&1 && _pi_rc=0 || _pi_rc=$?
+        # Redirect inside a helper so the installer's output lands in $PI_LOG —
+        # a redirection on the run_with_spinner call would attach to the
+        # spinner function, not the installer.
+        _pi_run_installer() {
+          setsid -w sh "$PI_INSTALLER_TMP" </dev/null >"$PI_LOG" 2>&1
+        }
+        run_with_spinner "Installing pi (pi.dev installer)" _pi_run_installer && _pi_rc=0 || _pi_rc=$?
         while IFS= read -r line; do log_dim "$line"; done < "$PI_LOG"
         rm -f "$PI_LOG"
       else

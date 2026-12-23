@@ -625,7 +625,7 @@ update_component() {
       # this method never mutates repo files.
       local service
       service=$(_docker_service "$method")
-      run_filtered "docker" docker compose -f "$PROJECT_DIR/docker-compose.yml" pull "$service" || { log_error "$name pull failed"; return 1; }
+      run_with_spinner "Pulling $name $new_ver" docker compose -f "$PROJECT_DIR/docker-compose.yml" pull "$service" || { log_error "$name pull failed"; return 1; }
       run_filtered "docker" docker compose -f "$PROJECT_DIR/docker-compose.yml" up -d "$service" || { log_error "$name restart failed"; return 1; }
       log_ok "$name homologated to $new_ver (the compose pin)"
       ;;
@@ -742,8 +742,24 @@ if [ ! -f "$PROJECT_DIR/docker-compose.yml" ]; then
 fi
 
 echo ""
-log_info "Checking versions..."
-check_components
+# The check makes ~8 sequential network calls (up to ~100s); run it under a
+# spinner. run_with_spinner executes its command in a background subshell, so
+# the arrays check_components fills are serialized there and re-sourced in the
+# parent — show_table reads them below.
+_update_state=$(mktemp)
+_check_with_state() {
+  check_components
+  declare -p COMPONENTS CUR_VERSIONS NEW_VERSIONS UPDATE_METHODS CATEGORIES UPDATE_AVAILABLE UPSTREAM_VERSIONS > "$_update_state"
+}
+_check_rc=0
+run_with_spinner "Checking component versions" _check_with_state || _check_rc=$?
+if [ "$_check_rc" -ne 0 ]; then
+  rm -f "$_update_state"
+  exit "$_check_rc"
+fi
+# shellcheck disable=SC1090
+source "$_update_state"
+rm -f "$_update_state"
 
 # Show the version table
 show_table

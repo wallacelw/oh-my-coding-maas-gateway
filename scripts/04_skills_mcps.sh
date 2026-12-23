@@ -612,7 +612,6 @@ bundle_rea_run() {
     if [ "$DRY_RUN" = true ]; then
       log_info "  Would install: npm install -g rea-agents@$expected (current: ${rea_ver:-none})"
     else
-      log_info "  Installing rea-agents@$expected ..."
       if npm_install_global "rea-agents@$expected"; then
         hash -r 2>/dev/null || true
         rea_ver=$(rea --version 2>/dev/null | sed 's/^v//' | tr -d '[:space:]' || true)
@@ -677,7 +676,6 @@ bundle_drawio_run() {
     if [ "$DRY_RUN" = true ]; then
       log_info "  Would install: npm install -g @drawio/mcp@$expected (current: ${installed:-none})"
     else
-      log_info "  Installing @drawio/mcp@$expected ..."
       if ! npm_install_global "@drawio/mcp@$expected"; then
         log_warn "  @drawio/mcp install failed — skipping drawio bundle"
         DRAWIO_FAIL=$((DRAWIO_FAIL + 1))

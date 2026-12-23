@@ -51,7 +51,7 @@ for arg in "$@"; do
 done
 
 log_step "Step 01 — Environment & secrets"
-[ "$DRY_RUN" = true ] && log_dim "DRY RUN — no .env will be written"
+[ "$DRY_RUN" = true ] && log_warn "DRY RUN — no changes will be made"
 
 # ── Prerequisites (system-level) ──
 # Dry-run must be side-effect-free: never install packages (mirrors 02/03x).
@@ -414,14 +414,10 @@ fi
 echo ""
 log_ok ".env written: $ENV_FILE (chmod 600)"
 echo ""
-log_dim "HUAWEI_MAAS_API_KEY   = $(mask_key "$MAAS_API_KEY")"
-echo ""
-log_dim "LITELLM_MASTER_KEY    = $(mask_key "$MASTER_KEY")"
-echo ""
-log_dim "PROMETHEUS_RETENTION  = ${PROM_RETENTION}"
-echo ""
-log_dim "BIND_ADDRESS          = ${BIND_ADDRESS}"
+printf "  ${C_DIM}%-22s${C_RESET} %s\n" "HUAWEI_MAAS_API_KEY" "$(mask_key "$MAAS_API_KEY")"
+printf "  ${C_DIM}%-22s${C_RESET} %s\n" "LITELLM_MASTER_KEY" "$(mask_key "$MASTER_KEY")"
+printf "  ${C_DIM}%-22s${C_RESET} %s\n" "PROMETHEUS_RETENTION" "${PROM_RETENTION}"
+printf "  ${C_DIM}%-22s${C_RESET} %s\n" "BIND_ADDRESS" "${BIND_ADDRESS}"
 if [ "$UI_PASSWORD" = "change-me-strong-password" ]; then
-  echo ""
-  log_dim "LITELLM_UI_PASSWORD   = placeholder — create the admin via /user/update, then record it in .env"
+  printf "  ${C_DIM}%-22s${C_RESET} %s\n" "LITELLM_UI_PASSWORD" "placeholder — create the admin via /user/update, then record it in .env"
 fi
