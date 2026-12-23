@@ -196,8 +196,12 @@ reliability-only upstream.)*
 
 ## Pi
 
-`pi` 1.10.0 (npm `@earendil-works/pi-coding-agent`) — the minimal
+`pi` 1.11.0 (npm `@earendil-works/pi-coding-agent`) — the minimal
 harness: the leanest payloads and the best image handling.
+*(1.11.0 reviewed live at the 2.6.11 bump: models.json gains optional
+`type: classifier`/`type: image` entries — backward-compatible, our
+LiteLLM provider's chat models unchanged; rendering/file-link/Unicode-
+path fixes; the dev-managed self-updater delivered the pin version.)*
 
 | Dimension | Detail |
 |---|---|

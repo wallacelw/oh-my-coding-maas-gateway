@@ -57,7 +57,7 @@ OPENCODE_MIN_VERSION="2.6.0"
 OPENCODE_VERSION="2.6.7"
 CODEX_VERSION="0.180.0"
 CLAUDE_CODE_VERSION="2.1.357"
-PI_VERSION="1.10.0"
+PI_VERSION="1.11.0"
 
 # ── Repo file pin getters ────────────────────────────────────
 # Single-source-of-truth readers shared by show_installed_versions and by

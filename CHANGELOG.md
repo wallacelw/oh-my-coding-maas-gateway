@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.11] - 2026-12-23
+
+### pi 1.10.0 → 1.11.0 (the homologated bump — the round closes)
+
+The final unit of the second homologation round. One upstream minor:
+models.json gains optional `"type": "classifier"`/`"type": "image"`
+model entries (decision and image models) — backward-compatible
+(older versions ignore `type`; new pi accepts our chat entries
+unchanged), plus `classifierModelOverrides`/`imageModelOverrides`
+(both unused here), rendering performance (streaming frames, long
+transcripts), file-link and Unicode-path handling fixes, and new
+upstream models (unused — our provider is LiteLLM).
+
+- **The documented deviation, exercised**: this install is
+  dev-managed (`~/.pi/agent/bin/pi`), so update.sh routes to pi's own
+  self-updater — which delivered 1.11.0, matching the pin this time.
+  The `PI_VERSION` pin is honored by npm installs (03d's primary
+  path).
+- **Verified on 1.11.0**: `pi --print` answers through the gateway;
+  03d re-run (LiteLLM provider, 2 models available); the full
+  validation **187/0/0** (F-section).
+- Rollback: `npm install -g @earendil-works/pi-coding-agent@1.10.0`
+  (npm-managed installs). The dev-managed install has **no CLI version
+  rollback** — `pi update` always delivers upstream latest (the
+  positional is an extension source, not a version); the prior release
+  is retained at `~/.pi/agent/install/releases/1.10.0/` for a manual
+  restore.
+
 ## [2.6.10] - 2026-12-23
 
 ### claude-code 2.1.353 → 2.1.357 (the homologated bump — the crown jewel re-proven)
