@@ -857,7 +857,7 @@ Why a custom provider:
   mode sends `type: "namespace"` tools that Huawei MaaS rejects (only
   `type: "function"` is accepted). Replaces the deprecated
   `[features].multi_agent = false` key (warned on codex 0.177.4; the
-  `[agents]` form is silent on 0.179.0 — re-verified at the 2.6.3 bump).
+  `[agents]` form is silent on 0.180.0 — re-verified at the 2.6.9 bump).
 
 ### Bundles (skills + MCP servers)
 

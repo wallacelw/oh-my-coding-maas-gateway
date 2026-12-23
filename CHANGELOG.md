@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.9] - 2026-12-23
+
+### codex 0.179.0 → 0.180.0 (the homologated bump)
+
+One upstream minor: `--effort` (plus `--verbosity`,
+`--reasoning-summary`, `--service-tier`, `--approvals-reviewer`,
+`--web-search`, memory-read control) now works in `codex exec`/`review`
+— additive; the persistent `model_reasoning_effort = "high"` config is
+unchanged. More Linux sandbox enforcement hardening (symlinks, bind
+mounts, concurrent-run mount points). No config-schema changes for
+this stack's keys.
+
+- **A new benign exec advisory**: 0.180.0 prints "This thread is
+  configured to ask a human for approval" in non-interactive exec
+  (absent on 0.179.0) — the default approval policy (`on-request`)
+  meeting exec's auto-reject. The config deliberately leaves the
+  policy at the default (correct for interactive use); an explicit
+  `approval_policy` silences it but would change the interactive
+  posture, so the advisory is documented instead. The smokes pass
+  through it; the auto-approval-review default for workspace-write
+  sessions doesn't apply (exec defaults to the read-only sandbox).
+- **Verified on 0.180.0**: `codex exec` answers cleanly (no config
+  warnings — the `[agents]` key still silent); `--effort low` works;
+  03b re-run (VK reused, default model glm-5.3); the full validation
+  **187/0/0** (D1-D4 incl. the Responses-API smoke through the
+  `use_chat_completions_api` bridge, H6 TOML parse).
+- Rollback: `npm install -g @openai/codex@0.179.0` (reproducible).
+
 ## [2.6.8] - 2026-12-23
 
 ### opencode 2.6.4 → 2.6.7 + slim 3.0.9 → 3.0.10 (the coupled bump)

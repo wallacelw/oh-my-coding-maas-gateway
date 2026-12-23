@@ -55,7 +55,7 @@ OPENCODE_MIN_VERSION="2.6.0"
 # and self-updater deliver upstream latest — the one component where the
 # pin cannot be enforced by tooling (npm installs honor it).
 OPENCODE_VERSION="2.6.7"
-CODEX_VERSION="0.179.0"
+CODEX_VERSION="0.180.0"
 CLAUDE_CODE_VERSION="2.1.353"
 PI_VERSION="1.10.0"
 

@@ -128,7 +128,16 @@ everything the plugin adds is absent.
 
 ## Codex
 
-`codex-cli` 0.179.0 (npm) — sandboxed agentic coding, no bundles.
+`codex-cli` 0.180.0 (npm) — sandboxed agentic coding, no bundles.
+*(0.180.0 reviewed live at the 2.6.9 bump: `--effort` now works in
+`codex exec` (additive — the persistent `model_reasoning_effort`
+config is unchanged); more Linux sandbox enforcement hardening; and
+a new benign exec advisory — the default approval policy
+(`on-request`) prints "configured to ask a human for approval" in
+non-interactive exec,
+where approvals are auto-rejected; the config deliberately leaves
+the policy at the default (correct for interactive use) and the
+smokes pass through it.)*
 
 | Dimension | Detail |
 |---|---|
