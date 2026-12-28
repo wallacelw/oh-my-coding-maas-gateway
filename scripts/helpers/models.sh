@@ -39,51 +39,131 @@
 # Costs per Huawei MaaS price sheet (support.huaweicloud.com/intl/en-us/
 # price-maas/price-maas-0002.html) — must match LiteLLM's huawei_maas/*
 # cost-map rows (verified: glm-5.3 1.4e-6/4.4e-6/2.6e-7,
-# deepseek-v4.1-flash-1017 3e-7/1.2e-6/6e-9). Enforced by 05's pricing-drift
-# check against the running container's cost map.
+# deepseek-v4.1-flash-1214 3e-7/1.2e-6/6e-9 — the 1214 row is on LiteLLM
+# main but not yet in a release; see COST_MAP_PENDING_MODELS). Enforced by
+# 05's pricing-drift check against the running container's cost map (or,
+# for pending models, against the emitted model_info).
 
 MODELS=(
   "glm-5.3:2000000:100:128000:1000000:128000:0.0000014:0.0000044:0.00000026:0"
-  "deepseek-v4.1-flash-1017:2000000:100:384000:1000000:384000:0.0000003:0.0000012:0.000000006:0"
+  "deepseek-v4.1-flash-1214:2000000:100:384000:1000000:384000:0.0000003:0.0000012:0.000000006:0"
 )
 
 MODEL_COUNT=${#MODELS[@]}
 # Total deployments = keys × models × 2 formats (OpenAI + Anthropic)
 
-# Off-peak pricing (Huawei MaaS Period 2: 21:00-07:59 GMT+8 = 13:00-00:00 UTC;
-# 50% of peak for deepseek-v4.1-flash-1017; glm-5.3 has flat pricing).
-# Anthropic-format deployments only — the native huawei_maas cost map
-# already carries this schedule for OpenAI-format deployments.
-# Format: model_name|hours_utc|input_cost|output_cost|cache_read_cost
+# Off-peak pricing (deepseek-v4.1-flash-1214: 50% of peak; glm-5.3 flat).
+# Schedule per the MaaS price sheet (updated 2026-12-28): peak = workdays
+# 09:00-12:00 + 14:00-18:00 Beijing (weekday_timezone Asia/Shanghai);
+# off-peak = all other hours + weekends (Chinese public holidays are also
+# off-peak upstream but inexpressible in LiteLLM's weekday schema — the
+# native cost-map row omits them too; best-effort parity with upstream's
+# own encoding). The windows below are UTC (Beijing − 8h): workday peak
+# 01:00-04:00 + 06:00-10:00 UTC → off-peak 00:00-01:00, 04:00-06:00,
+# 10:00-00:00; weekends all day.
+# Format: model_name|<off_peak_pricing JSON object> — the object is the
+# complete LiteLLM off_peak_pricing block (hours_utc, windows, weekday_
+# timezone, and the rate fields), emitted verbatim into model_info and
+# compared key-by-key by 05's pricing-drift check. Mirrors the native
+# huawei_maas cost-map row (LiteLLM main carries it; released versions
+# do not yet — see COST_MAP_PENDING_MODELS).
 # Only models with off-peak pricing are listed. Rates are absolute values.
 # off_peak_pricing goes in model_info (NOT litellm_params) per LiteLLM docs.
 OFF_PEAK_PRICING=(
-  "deepseek-v4.1-flash-1017|13:00-00:00|0.00000015|0.0000006|0.000000003"
+  "deepseek-v4.1-flash-1214|{\"weekday_timezone\": \"Asia/Shanghai\", \"windows\": [{\"hours_utc\": [\"00:00-01:00\", \"04:00-06:00\", \"10:00-00:00\"], \"weekdays\": [1, 2, 3, 4, 5]}, {\"hours_utc\": \"00:00-00:00\", \"weekdays\": [6, 7]}], \"input_cost_per_token\": 0.00000015, \"output_cost_per_token\": 0.0000006, \"cache_read_input_token_cost\": 0.000000003}"
+)
+
+# Models whose huawei_maas cost-map row the INSTALLED LiteLLM does not yet
+# ship (the row exists on LiteLLM main; verified absent from 1.115.0 and
+# 1.115.1). For these, 02 emits full model_info on the OpenAI-format
+# deployment too (pricing, limits, capabilities, off-peak) — normally the
+# native cost map supplies those — and 05's pricing-drift check validates
+# the emitted block against this catalog instead of the container's cost
+# map. Removal condition: the litellm pin bump whose release carries the
+# row (check with: docker exec <litellm> python -c "from litellm import
+# model_cost; print('huawei_maas/<model>' in model_cost)") — then delete
+# the entry here, drop the OpenAI-side model_info emission, and the drift
+# check reverts to the cost-map path automatically.
+COST_MAP_PENDING_MODELS=(
+  "deepseek-v4.1-flash-1214"
 )
 
 # Models that surface reasoning — via reasoning_effort pass-through
-# (glm-5.3) or thinking mode (deepseek-v4.1-flash-1017)
+# (glm-5.3) or thinking mode (deepseek-v4.1-flash-1214)
 # (glm-5.3: low/high/max — low = lightweight, high = enhanced, max = deep,
 #  MaaS default max; the stack pins high as the documented deviation;
-#  always thinks. deepseek-v4.1-flash-1017: effort ignored by MaaS on the
+#  always thinks. deepseek-v4.1-flash-1214: effort ignored by MaaS on the
 #  OpenAI endpoint, officially none/low/high/max on the anthropic
 #  endpoint — high or max = deep, default high)
 REASONING_MODELS=(
   "glm-5.3"
-  "deepseek-v4.1-flash-1017"
+  "deepseek-v4.1-flash-1214"
 )
 
 # Models that accept image input (multimodal)
 VISION_MODELS=(
-  "deepseek-v4.1-flash-1017"
+  "deepseek-v4.1-flash-1214"
 )
 
 # Models whose upstream supports assistant prefill (continuing from a
 # partial assistant message). Mirrors the native huawei_maas cost-map rows,
-# which carry supports_assistant_prefill only for deepseek-v4.1-flash-1017.
+# which carry supports_assistant_prefill only for deepseek-v4.1-flash-1214.
 ASSISTANT_PREFILL_MODELS=(
-  "deepseek-v4.1-flash-1017"
+  "deepseek-v4.1-flash-1214"
 )
+
+# ── Catalog predicates (shared by 02's emission and 05's checks) ──
+# get_off_peak_pricing <model> → prints the model's off_peak_pricing JSON
+# object (models.sh entry format: name|<object>), rc 1 when none.
+get_off_peak_pricing() {
+  local model="$1"
+  for entry in "${OFF_PEAK_PRICING[@]}"; do
+    local name="${entry%%|*}"
+    if [ "$name" = "$model" ]; then
+      echo "${entry#*|}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# supports_reasoning <model> — in REASONING_MODELS
+supports_reasoning() {
+  local model="$1"
+  for m in "${REASONING_MODELS[@]}"; do
+    [ "$m" = "$model" ] && return 0
+  done
+  return 1
+}
+
+# supports_vision <model> — in VISION_MODELS
+supports_vision() {
+  local model="$1"
+  for m in "${VISION_MODELS[@]}"; do
+    [ "$m" = "$model" ] && return 0
+  done
+  return 1
+}
+
+# supports_assistant_prefill <model> — in ASSISTANT_PREFILL_MODELS
+supports_assistant_prefill() {
+  local model="$1"
+  for m in "${ASSISTANT_PREFILL_MODELS[@]}"; do
+    [ "$m" = "$model" ] && return 0
+  done
+  return 1
+}
+
+# is_cost_map_pending <model> — in COST_MAP_PENDING_MODELS (the installed
+# LiteLLM's cost map lacks the model's huawei_maas row; 02 emits full
+# model_info on its OpenAI deployment, 05 validates against the emission)
+is_cost_map_pending() {
+  local model="$1" p
+  for p in "${COST_MAP_PENDING_MODELS[@]}"; do
+    [ "$p" = "$model" ] && return 0
+  done
+  return 1
+}
 
 # ── Catalog validation ──
 # Verifies cross-array consistency. Call before config generation or validation.
@@ -103,17 +183,33 @@ validate_catalog() {
     fi
   done
 
-  # Verify OFF_PEAK_PRICING names ⊆ MODELS names and 5-field format
+  # Verify OFF_PEAK_PRICING names ⊆ MODELS names and name|JSON format
   for entry in "${OFF_PEAK_PRICING[@]}"; do
     local name="${entry%%|*}"
     if ! printf '%s\n' "${model_names[@]}" | grep -qxF "$name"; then
       echo "validate_catalog: OFF_PEAK_PRICING model '$name' not in MODELS" >&2
       errors=$((errors + 1))
     fi
-    local op_field_count
-    op_field_count=$(echo "$entry" | tr '|' '\n' | wc -l)
-    if [ "$op_field_count" -ne 5 ]; then
-      echo "validate_catalog: OFF_PEAK_PRICING '$name' has $op_field_count fields (expected 5: name|hours|input|output|cache)" >&2
+    local op_json="${entry#*|}"
+    if ! printf '%s' "$op_json" | python3 -c "
+import json, sys
+try:
+    d = json.load(sys.stdin)
+    assert isinstance(d, dict), 'not an object'
+    for k in ('input_cost_per_token', 'output_cost_per_token'):
+        assert k in d, 'missing ' + k
+    assert ('hours_utc' in d) or ('windows' in d), 'no hours_utc or windows'
+except Exception as e:
+    sys.exit(1)" 2>/dev/null; then
+      echo "validate_catalog: OFF_PEAK_PRICING '$name' JSON invalid (expected name|{off_peak_pricing object})" >&2
+      errors=$((errors + 1))
+    fi
+  done
+
+  # Verify COST_MAP_PENDING_MODELS names ⊆ MODELS names
+  for name in "${COST_MAP_PENDING_MODELS[@]}"; do
+    if ! printf '%s\n' "${model_names[@]}" | grep -qxF "$name"; then
+      echo "validate_catalog: COST_MAP_PENDING_MODELS model '$name' not in MODELS" >&2
       errors=$((errors + 1))
     fi
   done

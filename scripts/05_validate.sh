@@ -467,10 +467,22 @@ CURLCFG
     # supplies pricing/metadata — no model_info emitted); only the
     # Anthropic-format (claude-*) passthrough deployments carry model_info,
     # so every model_info-derived count is × 1 format (1 deployment per model
-    # per format — single key).
+    # per format — single key). EXCEPTION: COST_MAP_PENDING_MODELS — the
+    # installed LiteLLM's cost map lacks their huawei_maas row, so their
+    # OpenAI deployment carries a full model_info too (02 emits it); every
+    # count below adds the pending side.
     OFF_PEAK_COUNT=${#OFF_PEAK_PRICING[@]}
     REASONING_COUNT=${#REASONING_MODELS[@]}
     VISION_COUNT=${#VISION_MODELS[@]}
+    PENDING_COUNT=${#COST_MAP_PENDING_MODELS[@]}
+    PENDING_OFF_PEAK_COUNT=0
+    PENDING_REASONING_COUNT=0
+    PENDING_VISION_COUNT=0
+    for _pm in "${COST_MAP_PENDING_MODELS[@]}"; do
+      if get_off_peak_pricing "$_pm" >/dev/null 2>&1; then PENDING_OFF_PEAK_COUNT=$((PENDING_OFF_PEAK_COUNT + 1)); fi
+      if supports_reasoning "$_pm"; then PENDING_REASONING_COUNT=$((PENDING_REASONING_COUNT + 1)); fi
+      if supports_vision "$_pm"; then PENDING_VISION_COUNT=$((PENDING_VISION_COUNT + 1)); fi
+    done
 
     # Native upstream wiring: MODEL_COUNT models on the OpenAI format
     HUAWEI_MAAS_UPSTREAMS=$(grep -c 'model: huawei_maas/' "$CONFIG_FILE" 2>/dev/null || true); HUAWEI_MAAS_UPSTREAMS=${HUAWEI_MAAS_UPSTREAMS:-0}
@@ -481,19 +493,22 @@ CURLCFG
       fail "Native huawei_maas upstreams: $HUAWEI_MAAS_UPSTREAMS (expected $EXPECTED_NATIVE)"
     fi
 
-    # Manual model_info must exist ONLY on the Anthropic passthrough deployments
+    # Manual model_info exists on the Anthropic passthrough deployments +
+    # the pending-cost-map models' OpenAI deployments
     # (max_input_tokens is a model_info-only field — the off-peak blocks share
     # the cost-field names, so those would double-count)
     MANUAL_COSTS=$(grep -c 'max_input_tokens:' "$CONFIG_FILE" 2>/dev/null || true); MANUAL_COSTS=${MANUAL_COSTS:-0}
-    if [ "$MANUAL_COSTS" = "$EXPECTED_NATIVE" ]; then
-      pass "Manual model_info confined to Anthropic deployments: $MANUAL_COSTS (expected $EXPECTED_NATIVE)"
+    EXPECTED_MANUAL=$((MODEL_COUNT + PENDING_COUNT))
+    if [ "$MANUAL_COSTS" = "$EXPECTED_MANUAL" ]; then
+      pass "Manual model_info count: $MANUAL_COSTS (expected $EXPECTED_MANUAL — $MODEL_COUNT Anthropic + $PENDING_COUNT pending-cost-map)"
     else
-      fail "Manual model_info count: $MANUAL_COSTS (expected $EXPECTED_NATIVE — Anthropic-only)"
+      fail "Manual model_info count: $MANUAL_COSTS (expected $EXPECTED_MANUAL — $MODEL_COUNT Anthropic + $PENDING_COUNT pending-cost-map)"
     fi
 
     # Off-peak pricing: OFF_PEAK_COUNT models × 1 format (Anthropic)
+    # + PENDING_OFF_PEAK_COUNT pending models × their OpenAI block
     OFF_PEAK_BLOCKS=$(grep -c 'off_peak_pricing:' "$CONFIG_FILE" 2>/dev/null || true); OFF_PEAK_BLOCKS=${OFF_PEAK_BLOCKS:-0}
-    EXPECTED_OFF_PEAK=$OFF_PEAK_COUNT
+    EXPECTED_OFF_PEAK=$((OFF_PEAK_COUNT + PENDING_OFF_PEAK_COUNT))
     if [ "$OFF_PEAK_BLOCKS" = "$EXPECTED_OFF_PEAK" ]; then
       pass "Off-peak pricing blocks present (expected $EXPECTED_OFF_PEAK)"
     else
@@ -501,7 +516,8 @@ CURLCFG
     fi
 
     # Capability flag counts: MODEL_COUNT models × 1 format (Anthropic)
-    EXPECTED_CAP=$MODEL_COUNT
+    # + PENDING_COUNT pending models × their OpenAI block
+    EXPECTED_CAP=$((MODEL_COUNT + PENDING_COUNT))
     for flag in 'mode: chat' 'supports_function_calling: true' 'description:' 'organization: Huawei Cloud'; do
       FLAG_COUNT=$(grep -c "$flag" "$CONFIG_FILE" 2>/dev/null || true); FLAG_COUNT=${FLAG_COUNT:-0}
       if [ "$FLAG_COUNT" = "$EXPECTED_CAP" ]; then
@@ -512,16 +528,17 @@ CURLCFG
     done
 
     # supports_reasoning: REASONING_COUNT models × 1 format = true
-    # Remaining (MODEL_COUNT - REASONING_COUNT) models × 1 format = false
+    # + PENDING_REASONING_COUNT pending models × their OpenAI block
+    # Remaining models × 1 format (+ pending non-reasoning) = false
     REASONING_TRUE_COUNT=$(grep -c 'supports_reasoning: true' "$CONFIG_FILE" 2>/dev/null || true); REASONING_TRUE_COUNT=${REASONING_TRUE_COUNT:-0}
-    EXPECTED_REASONING_TRUE=$REASONING_COUNT
+    EXPECTED_REASONING_TRUE=$((REASONING_COUNT + PENDING_REASONING_COUNT))
     if [ "$REASONING_TRUE_COUNT" = "$EXPECTED_REASONING_TRUE" ]; then
       pass "supports_reasoning: true count: $REASONING_TRUE_COUNT (expected $EXPECTED_REASONING_TRUE)"
     else
       fail "supports_reasoning: true count: $REASONING_TRUE_COUNT (expected $EXPECTED_REASONING_TRUE)"
     fi
     REASONING_FALSE_COUNT=$(grep -c 'supports_reasoning: false' "$CONFIG_FILE" 2>/dev/null || true); REASONING_FALSE_COUNT=${REASONING_FALSE_COUNT:-0}
-    EXPECTED_REASONING_FALSE=$((MODEL_COUNT - REASONING_COUNT))
+    EXPECTED_REASONING_FALSE=$((MODEL_COUNT - REASONING_COUNT + PENDING_COUNT - PENDING_REASONING_COUNT))
     if [ "$REASONING_FALSE_COUNT" = "$EXPECTED_REASONING_FALSE" ]; then
       pass "supports_reasoning: false count: $REASONING_FALSE_COUNT (expected $EXPECTED_REASONING_FALSE)"
     else
@@ -529,26 +546,28 @@ CURLCFG
     fi
 
     # supports_vision: VISION_COUNT models × 1 format = true
-    # Remaining (MODEL_COUNT - VISION_COUNT) models × 1 format = false
+    # + PENDING_VISION_COUNT pending models × their OpenAI block
+    # Remaining models × 1 format (+ pending non-vision) = false
     VISION_TRUE_COUNT=$(grep -c 'supports_vision: true' "$CONFIG_FILE" 2>/dev/null || true); VISION_TRUE_COUNT=${VISION_TRUE_COUNT:-0}
-    EXPECTED_VISION_TRUE=$VISION_COUNT
+    EXPECTED_VISION_TRUE=$((VISION_COUNT + PENDING_VISION_COUNT))
     if [ "$VISION_TRUE_COUNT" = "$EXPECTED_VISION_TRUE" ]; then
       pass "supports_vision: true count: $VISION_TRUE_COUNT (expected $EXPECTED_VISION_TRUE)"
     else
       fail "supports_vision: true count: $VISION_TRUE_COUNT (expected $EXPECTED_VISION_TRUE)"
     fi
     VISION_FALSE_COUNT=$(grep -c 'supports_vision: false' "$CONFIG_FILE" 2>/dev/null || true); VISION_FALSE_COUNT=${VISION_FALSE_COUNT:-0}
-    EXPECTED_VISION_FALSE=$((MODEL_COUNT - VISION_COUNT))
+    EXPECTED_VISION_FALSE=$((MODEL_COUNT - VISION_COUNT + PENDING_COUNT - PENDING_VISION_COUNT))
     if [ "$VISION_FALSE_COUNT" = "$EXPECTED_VISION_FALSE" ]; then
       pass "supports_vision: false count: $VISION_FALSE_COUNT (expected $EXPECTED_VISION_FALSE)"
     else
       fail "supports_vision: false count: $VISION_FALSE_COUNT (expected $EXPECTED_VISION_FALSE)"
     fi
 
-    # Off-peak pricing only on OFF_PEAK_PRICING models (Anthropic format only)
+    # Off-peak pricing only on OFF_PEAK_PRICING models.
     # Verify each expected model has at least one off_peak_pricing block.
-    # Only the Anthropic deployments carry the manual block — the native cost
-    # map covers the OpenAI side (claude-* names are custom, so they need it).
+    # The Anthropic deployments always carry the manual block (claude-* names
+    # are custom, so they need it); pending-cost-map models carry it on their
+    # OpenAI deployment too (the installed cost map cannot supply it).
     # Block-scoped via deployment_block (the claude-<model> deployment is
     # where the block lives by design).
     for off_peak_entry in "${OFF_PEAK_PRICING[@]}"; do
@@ -559,6 +578,16 @@ CURLCFG
         pass "Off-peak pricing present for $off_peak_model ($OFF_PEAK_FOR_MODEL blocks)"
       else
         fail "Off-peak pricing missing for $off_peak_model ($OFF_PEAK_FOR_MODEL blocks, expected ≥ $EXPECTED_PER_MODEL)"
+      fi
+      # Pending-cost-map models: the OpenAI deployment must carry it as well
+      # (no cost-map row to supply it — the emitted block is the only source)
+      if is_cost_map_pending "$off_peak_model"; then
+        OP_OPENAI=$(deployment_block "$CONFIG_FILE" "$off_peak_model" | grep -c 'off_peak_pricing:' || true); OP_OPENAI=${OP_OPENAI:-0}
+        if [ "$OP_OPENAI" -ge 1 ]; then
+          pass "Off-peak pricing present on $off_peak_model's OpenAI deployment ($OP_OPENAI blocks — pending cost-map row)"
+        else
+          fail "Off-peak pricing missing on $off_peak_model's OpenAI deployment (pending cost-map row — the emitted model_info is the only source)"
+        fi
       fi
     done
     # Verify off-peak pricing is NOT present for models without an OFF_PEAK_PRICING entry
@@ -608,8 +637,12 @@ CURLCFG
     # ── Pricing drift: models.sh vs the container's huawei_maas cost map ──
     # The manual Anthropic-side model_info must stay value-identical to the
     # native huawei_maas/* rows of the cost map inside the running container
-    # (costs, context/output limits, off-peak block). Warned-skip when the
-    # container is not running (e.g. fresh-install validation pre-docker).
+    # (costs, context/output limits, off-peak block — compared whole-object,
+    # schedule keys exact, rate keys float-tolerant). Pending-cost-map models
+    # (COST_MAP_PENDING_MODELS — no cost-map row in the installed LiteLLM)
+    # are instead validated against their emitted model_info in the live
+    # config. Warned-skip when the container is not running (e.g.
+    # fresh-install validation pre-docker).
     # Dry-run purity: no docker calls in --dry-run (structure checks only).
     if [ "$DRY_RUN" = true ]; then
       warn "Pricing drift check skipped (dry-run)"
@@ -619,16 +652,13 @@ CURLCFG
       for model_entry in "${MODELS[@]}"; do
         IFS=':' read -r m _ _ _ max_in max_out in_cost out_cost cache_read _ <<< "$model_entry"
         op_json=null
-        for op_entry in "${OFF_PEAK_PRICING[@]}"; do
-          if [ "${op_entry%%|*}" = "$m" ]; then
-            IFS='|' read -r op_hours op_in op_out op_cache <<< "${op_entry#*|}"
-            op_json="{\"hours\":\"$op_hours\",\"input\":$op_in,\"output\":$op_out,\"cache_read\":$op_cache}"
-            break
-          fi
-        done
+        _op=$(get_off_peak_pricing "$m" 2>/dev/null || true)
+        if [ -n "$_op" ]; then op_json="$_op"; fi
+        _pending=false
+        if is_cost_map_pending "$m"; then _pending=true; fi
         [ "$_first" -eq 1 ] || DRIFT_JSON+=","
         _first=0
-        DRIFT_JSON+="{\"model\":\"$m\",\"input\":$in_cost,\"output\":$out_cost,\"cache_read\":$cache_read,\"max_input\":$max_in,\"max_output\":$max_out,\"off_peak\":$op_json}"
+        DRIFT_JSON+="{\"model\":\"$m\",\"input\":$in_cost,\"output\":$out_cost,\"cache_read\":$cache_read,\"max_input\":$max_in,\"max_output\":$max_out,\"off_peak\":$op_json,\"pending\":$_pending}"
       done
       DRIFT_JSON+="]"
       DRIFT_RESULT=$(printf '%s' "$DRIFT_JSON" | docker compose -f "$PROJECT_DIR/docker-compose.yml" exec -T litellm python -c '
@@ -637,8 +667,15 @@ cat = json.load(sys.stdin)
 import litellm
 m = litellm.model_cost
 errs = []
+RATE_KEYS = ("input_cost_per_token", "output_cost_per_token", "cache_read_input_token_cost", "cache_creation_input_token_cost")
+checked = 0
+pending = 0
 for c in cat:
     name = c["model"]
+    if c.get("pending"):
+        pending += 1  # no cost-map row by definition — validated host-side below
+        continue
+    checked += 1
     row = m.get("huawei_maas/" + name)
     if row is None:
         errs.append(name + ": no huawei_maas row in cost map")
@@ -655,22 +692,28 @@ for c in cat:
     elif not row_op:
         errs.append(name + ".off_peak: catalog present vs cost map none")
     else:
-        if row_op.get("hours_utc") != op["hours"]:
-            errs.append(name + ".off_peak.hours: " + op["hours"] + " vs " + str(row_op.get("hours_utc")))
-        for cat_key, row_key in (("input", "input_cost_per_token"), ("output", "output_cost_per_token"), ("cache_read", "cache_read_input_token_cost")):
-            got = row_op.get(row_key)
-            if got is None or abs(float(got) - float(op[cat_key])) > 1e-15:
-                errs.append(name + ".off_peak." + row_key + ": catalog " + str(op[cat_key]) + " vs cost map " + str(got))
+        # Whole-object comparison: schedule keys (hours_utc, weekday_
+        # timezone, windows) exact; rate keys float-tolerant. Handles both
+        # the simple hours_utc form and the weekday-windows form.
+        keys = set(op) | {k for k in row_op if k in RATE_KEYS or k in ("hours_utc", "weekday_timezone", "windows")}
+        for k in sorted(keys):
+            if k not in op or k not in row_op:
+                errs.append(name + ".off_peak." + k + ": present in one, absent in the other")
+            elif k in RATE_KEYS:
+                if abs(float(op[k]) - float(row_op[k])) > 1e-15:
+                    errs.append(name + ".off_peak." + k + ": catalog " + str(op[k]) + " vs cost map " + str(row_op[k]))
+            elif json.dumps(op[k], sort_keys=True) != json.dumps(row_op[k], sort_keys=True):
+                errs.append(name + ".off_peak." + k + ": catalog " + json.dumps(op[k], sort_keys=True) + " vs cost map " + json.dumps(row_op[k], sort_keys=True))
 if errs:
     print("DRIFT")
     for e in errs:
         print("  " + e)
 else:
-    print("OK " + str(len(cat)))
+    print("OK " + str(checked) + " checked, " + str(pending) + " pending")
 ' 2>/dev/null) || DRIFT_RESULT="EXEC-FAILED"
       case "$DRIFT_RESULT" in
         "OK "*)
-          pass "Pricing drift: catalog matches the container cost map (${DRIFT_RESULT#OK } models)"
+          pass "Pricing drift: catalog matches the container cost map (${DRIFT_RESULT#OK })"
           ;;
         DRIFT*)
           fail "Pricing drift: models.sh vs container cost map"
@@ -682,6 +725,75 @@ else:
           warn "Pricing drift check could not run (container exec failed)"
           ;;
       esac
+
+      # Pending-cost-map models (COST_MAP_PENDING_MODELS): the container's
+      # cost map has no row for them (that is what pending means) — their
+      # emitted model_info in the live config is the only pricing source,
+      # so validate it against the catalog (the emission path: field names,
+      # placement, off-peak JSON validity — a mismatch is a broken emission
+      # or a stale config; re-run 02).
+      for _pm in "${COST_MAP_PENDING_MODELS[@]}"; do
+        for model_entry in "${MODELS[@]}"; do
+          [ "${model_entry%%:*}" = "$_pm" ] || continue
+          IFS=':' read -r m _ _ _ _pm_max_in _pm_max_out _pm_in _pm_out _pm_cache_read _ <<< "$model_entry"
+          _pm_op=$(get_off_peak_pricing "$_pm" 2>/dev/null || true)
+          if [ -n "$_pm_op" ]; then _pm_op_json="$_pm_op"; else _pm_op_json=null; fi
+          _pm_expected="{\"model\":\"$_pm\",\"input\":$_pm_in,\"output\":$_pm_out,\"cache_read\":$_pm_cache_read,\"max_input\":$_pm_max_in,\"max_output\":$_pm_max_out,\"off_peak\":$_pm_op_json}"
+          _pm_block=$(deployment_block "$CONFIG_FILE" "$_pm")
+          PENDING_RESULT=$(printf '%s' "$_pm_block" | python3 -c '
+import sys, json, re
+expected = json.loads(sys.argv[1])
+block = sys.stdin.read()
+errs = []
+def field(name):
+    m = re.search(r"^\s*" + re.escape(name) + r":\s*(.+?)\s*$", block, re.M)
+    return m.group(1) if m else None
+for exp_key, blk_key in (("max_input", "max_input_tokens"), ("max_output", "max_output_tokens"), ("input", "input_cost_per_token"), ("output", "output_cost_per_token")):
+    got = field(blk_key)
+    if got is None or abs(float(got) - float(expected[exp_key])) > 1e-15:
+        errs.append(blk_key + ": catalog " + str(expected[exp_key]) + " vs emitted " + str(got))
+got = field("cache_read_input_token_cost")
+if float(expected["cache_read"]) != 0:
+    if got is None or abs(float(got) - float(expected["cache_read"])) > 1e-15:
+        errs.append("cache_read_input_token_cost: catalog " + str(expected["cache_read"]) + " vs emitted " + str(got))
+elif got is not None and abs(float(got)) > 0:
+    errs.append("cache_read_input_token_cost: catalog 0 vs emitted " + got)
+op = field("off_peak_pricing")
+if expected["off_peak"] is None:
+    if op is not None:
+        errs.append("off_peak_pricing: catalog none vs emitted present")
+elif op is None:
+    errs.append("off_peak_pricing: catalog present vs emitted missing")
+else:
+    try:
+        if json.loads(op) != expected["off_peak"]:
+            errs.append("off_peak_pricing: emitted differs from catalog")
+    except Exception:
+        errs.append("off_peak_pricing: emitted is not valid JSON")
+if errs:
+    print("DRIFT")
+    for e in errs:
+        print("  " + e)
+else:
+    print("OK")
+' "$_pm_expected" 2>/dev/null) || PENDING_RESULT="EXEC-FAILED"
+          case "$PENDING_RESULT" in
+            OK)
+              pass "Pricing drift (pending): $_pm's emitted model_info matches the catalog"
+              ;;
+            DRIFT*)
+              fail "Pricing drift (pending): $_pm's emitted model_info vs catalog"
+              printf '%s\n' "$PENDING_RESULT" | while IFS= read -r _dl; do
+                [ "$_dl" = "DRIFT" ] || log_dim "  $_dl"
+              done
+              ;;
+            *)
+              warn "Pricing drift (pending) could not run for $_pm (host python failed)"
+              ;;
+          esac
+          break
+        done
+      done
     else
       warn "Pricing drift check skipped (litellm container not running)"
     fi
@@ -860,12 +972,12 @@ elif [ "$RUN_OPENCODE" = true ]; then
     "Orchestrator single-model (no fallback)" '(.presets["LiteLLM-Default"].orchestrator.model | length) == 1'
     "Oracle model is glm-5.3" '.presets["LiteLLM-Default"].oracle.model[0] == "LiteLLM/glm-5.3"'
     "Oracle single-model (no fallback)" '(.presets["LiteLLM-Default"].oracle.model | length) == 1'
-    "Council agent model is deepseek" '.presets["LiteLLM-Default"].council.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"'
-    "Librarian model is deepseek" '.presets["LiteLLM-Default"].librarian.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"'
-    "Explorer model is deepseek" '.presets["LiteLLM-Default"].explorer.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"'
-    "Designer model is deepseek" '.presets["LiteLLM-Default"].designer.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"'
-    "Fixer model is deepseek" '.presets["LiteLLM-Default"].fixer.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"'
-    "Observer model is deepseek" '.presets["LiteLLM-Default"].observer.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"'
+    "Council agent model is deepseek" '.presets["LiteLLM-Default"].council.model[0] == "LiteLLM/deepseek-v4.1-flash-1214"'
+    "Librarian model is deepseek" '.presets["LiteLLM-Default"].librarian.model[0] == "LiteLLM/deepseek-v4.1-flash-1214"'
+    "Explorer model is deepseek" '.presets["LiteLLM-Default"].explorer.model[0] == "LiteLLM/deepseek-v4.1-flash-1214"'
+    "Designer model is deepseek" '.presets["LiteLLM-Default"].designer.model[0] == "LiteLLM/deepseek-v4.1-flash-1214"'
+    "Fixer model is deepseek" '.presets["LiteLLM-Default"].fixer.model[0] == "LiteLLM/deepseek-v4.1-flash-1214"'
+    "Observer model is deepseek" '.presets["LiteLLM-Default"].observer.model[0] == "LiteLLM/deepseek-v4.1-flash-1214"'
     "All agents single-model (no fallback chains)" '([.presets["LiteLLM-Default"][].model | length] | all(. == 1))'
     "No agents disabled (observer enabled)" '.disabled_agents == []'
     "Fallback disabled" '.fallback.enabled == false'
@@ -874,7 +986,7 @@ elif [ "$RUN_OPENCODE" = true ]; then
     "Council has 3 councillors" '(.council.presets.default | keys | length) == 3'
     "Council alpha is glm-5.3" '.council.presets.default.alpha.model[0] == "LiteLLM/glm-5.3"'
     "Council beta is glm-5.3" '.council.presets.default.beta.model[0] == "LiteLLM/glm-5.3"'
-    "Council gamma is deepseek" '.council.presets.default.gamma.model[0] == "LiteLLM/deepseek-v4.1-flash-1017"'
+    "Council gamma is deepseek" '.council.presets.default.gamma.model[0] == "LiteLLM/deepseek-v4.1-flash-1214"'
     "Councillors single-model (no fallback chains)" '([.council.presets.default[].model | length] | all(. == 1))'
     "Huawei-MaaS-Default orchestrator is glm-5.3" '.presets["Huawei-MaaS-Default"].orchestrator.model[0] == "Huawei-MaaS/glm-5.3"'
   )
@@ -962,7 +1074,7 @@ CURLCFG
         MODEL_LIST=$(printf '%s' "$MODELS_JSON" | jq -r '.data[].id' 2>/dev/null)
         log_dim "Discovered $LITELLM_MODEL_COUNT model(s): $(echo "$MODEL_LIST" | tr '\n' ' ' | sed 's/ $//')"
 
-        SMOKE_MODEL="deepseek-v4.1-flash-1017"
+        SMOKE_MODEL="deepseek-v4.1-flash-1214"
         if curl -sf -m 30 "$LITELLM_URL/v1/chat/completions" \
             --config - \
             -H "Content-Type: application/json" \
@@ -1208,7 +1320,7 @@ elif [ "$RUN_CODEX" = true ]; then
   if [ "$DRY_RUN" = true ]; then
     skip "Responses API smoke test"
   elif [ -n "$CODEX_VK" ]; then
-    SMOKE_MODEL="deepseek-v4.1-flash-1017"
+    SMOKE_MODEL="deepseek-v4.1-flash-1214"
     if curl -sf -m 30 "$LITELLM_URL/v1/responses" \
         --config - \
         -H "Content-Type: application/json" \
@@ -1265,9 +1377,9 @@ elif [ "$RUN_CLAUDE_CODE" = true ]; then
     "ANTHROPIC_BASE_URL points to LiteLLM proxy" '.env.ANTHROPIC_BASE_URL == "http://127.0.0.1:4000"'
     "ANTHROPIC_AUTH_TOKEN set (starts with sk-)" '((.env.ANTHROPIC_AUTH_TOKEN // .env.ANTHROPIC_API_KEY // "") | startswith("sk-"))'
     "default model set (claude-*)" '(.env.ANTHROPIC_MODEL // "" | startswith("claude-"))'
-    "modelOverrides recognizes both gateway model IDs" '(([.modelOverrides[]?] | index("claude-glm-5.3")) != null) and (([.modelOverrides[]?] | index("claude-deepseek-v4.1-flash-1017")) != null)'
-    "modelPicker lists both gateway models" '(([.modelPicker.options[]?.model] | index("claude-glm-5.3")) != null) and (([.modelPicker.options[]?.model] | index("claude-deepseek-v4.1-flash-1017")) != null)'
-    "alias env vars route opus/sonnet/haiku to gateway models" '(.env.ANTHROPIC_DEFAULT_OPUS_MODEL == "claude-glm-5.3") and (.env.ANTHROPIC_DEFAULT_SONNET_MODEL == "claude-glm-5.3") and (.env.ANTHROPIC_DEFAULT_HAIKU_MODEL == "claude-deepseek-v4.1-flash-1017")'
+    "modelOverrides recognizes both gateway model IDs" '(([.modelOverrides[]?] | index("claude-glm-5.3")) != null) and (([.modelOverrides[]?] | index("claude-deepseek-v4.1-flash-1214")) != null)'
+    "modelPicker lists both gateway models" '(([.modelPicker.options[]?.model] | index("claude-glm-5.3")) != null) and (([.modelPicker.options[]?.model] | index("claude-deepseek-v4.1-flash-1214")) != null)'
+    "alias env vars route opus/sonnet/haiku to gateway models" '(.env.ANTHROPIC_DEFAULT_OPUS_MODEL == "claude-glm-5.3") and (.env.ANTHROPIC_DEFAULT_SONNET_MODEL == "claude-glm-5.3") and (.env.ANTHROPIC_DEFAULT_HAIKU_MODEL == "claude-deepseek-v4.1-flash-1214")'
     "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1 (picker lists gateway models)" '.env.CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY == "1"'
   )
   if [ -f "$CLAUDE_SETTINGS" ]; then
@@ -1284,7 +1396,7 @@ elif [ "$RUN_CLAUDE_CODE" = true ]; then
   if [ "$DRY_RUN" = true ]; then
     skip "Messages API smoke test"
   elif [ -n "$CLAUDE_VK" ]; then
-    SMOKE_MODEL="claude-deepseek-v4.1-flash-1017"
+    SMOKE_MODEL="claude-deepseek-v4.1-flash-1214"
     if curl -sf -m 30 "$LITELLM_URL/v1/messages" \
         --config - \
         -H "Content-Type: application/json" \
@@ -1424,7 +1536,7 @@ elif [ "$RUN_PI" = true ]; then
   if [ "$DRY_RUN" = true ]; then
     skip "Inference smoke test"
   elif [ -n "${PI_API_KEY:-}" ]; then
-    SMOKE_MODEL="deepseek-v4.1-flash-1017"
+    SMOKE_MODEL="deepseek-v4.1-flash-1214"
     if curl -sf -m 30 "$LITELLM_URL/v1/chat/completions" \
         --config - \
         -H "Content-Type: application/json" \

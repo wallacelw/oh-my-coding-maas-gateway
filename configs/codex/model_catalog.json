@@ -35,7 +35,7 @@
       "default_reasoning_level": "high"
     },
     {
-      "slug": "deepseek-v4.1-flash-1017",
+      "slug": "deepseek-v4.1-flash-1214",
       "display_name": "DeepSeek V4.1 Flash",
       "context_window": 1000000,
       "supported_reasoning_levels": [],

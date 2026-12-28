@@ -30,7 +30,7 @@
       },
       "council": {
         "model": [
-          "LiteLLM/deepseek-v4.1-flash-1017"
+          "LiteLLM/deepseek-v4.1-flash-1214"
         ],
         "variant": "high",
         "skills": [],
@@ -38,7 +38,7 @@
       },
       "librarian": {
         "model": [
-          "LiteLLM/deepseek-v4.1-flash-1017"
+          "LiteLLM/deepseek-v4.1-flash-1214"
         ],
         "variant": "low",
         "skills": [],
@@ -49,14 +49,14 @@
       },
       "explorer": {
         "model": [
-          "LiteLLM/deepseek-v4.1-flash-1017"
+          "LiteLLM/deepseek-v4.1-flash-1214"
         ],
         "variant": "low",
         "skills": []
       },
       "designer": {
         "model": [
-          "LiteLLM/deepseek-v4.1-flash-1017"
+          "LiteLLM/deepseek-v4.1-flash-1214"
         ],
         "variant": "low",
         "skills": [],
@@ -64,7 +64,7 @@
       },
       "fixer": {
         "model": [
-          "LiteLLM/deepseek-v4.1-flash-1017"
+          "LiteLLM/deepseek-v4.1-flash-1214"
         ],
         "variant": "high",
         "skills": [],
@@ -72,7 +72,7 @@
       },
       "observer": {
         "model": [
-          "LiteLLM/deepseek-v4.1-flash-1017"
+          "LiteLLM/deepseek-v4.1-flash-1214"
         ],
         "variant": "low",
         "skills": [],
@@ -105,7 +105,7 @@
       },
       "council": {
         "model": [
-          "Huawei-MaaS/deepseek-v4.1-flash-1017"
+          "Huawei-MaaS/deepseek-v4.1-flash-1214"
         ],
         "variant": "high",
         "skills": [],
@@ -113,7 +113,7 @@
       },
       "librarian": {
         "model": [
-          "Huawei-MaaS/deepseek-v4.1-flash-1017"
+          "Huawei-MaaS/deepseek-v4.1-flash-1214"
         ],
         "variant": "low",
         "skills": [],
@@ -124,14 +124,14 @@
       },
       "explorer": {
         "model": [
-          "Huawei-MaaS/deepseek-v4.1-flash-1017"
+          "Huawei-MaaS/deepseek-v4.1-flash-1214"
         ],
         "variant": "low",
         "skills": []
       },
       "designer": {
         "model": [
-          "Huawei-MaaS/deepseek-v4.1-flash-1017"
+          "Huawei-MaaS/deepseek-v4.1-flash-1214"
         ],
         "variant": "low",
         "skills": [],
@@ -139,7 +139,7 @@
       },
       "fixer": {
         "model": [
-          "Huawei-MaaS/deepseek-v4.1-flash-1017"
+          "Huawei-MaaS/deepseek-v4.1-flash-1214"
         ],
         "variant": "high",
         "skills": [],
@@ -147,7 +147,7 @@
       },
       "observer": {
         "model": [
-          "Huawei-MaaS/deepseek-v4.1-flash-1017"
+          "Huawei-MaaS/deepseek-v4.1-flash-1214"
         ],
         "variant": "low",
         "skills": [],
@@ -178,7 +178,7 @@
         },
         "gamma": {
           "model": [
-            "LiteLLM/deepseek-v4.1-flash-1017"
+            "LiteLLM/deepseek-v4.1-flash-1214"
           ],
           "variant": "high",
           "prompt": "Focus on practical implementation, cost-efficiency, and concrete verification steps."

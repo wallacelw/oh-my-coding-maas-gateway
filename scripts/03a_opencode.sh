@@ -288,7 +288,7 @@ if [ -z "$VIRTUAL_KEY" ] && [ -n "${OPENCODE_VIRTUAL_KEY:-}" ] && [[ "${OPENCODE
   elif retry_curl -sf -m $CURL_TIMEOUT "http://127.0.0.1:4000/v1/chat/completions" \
        --config - \
        -H "Content-Type: application/json" \
-       -d '{"model":"deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
+       -d '{"model":"deepseek-v4.1-flash-1214","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
 header = "Authorization: Bearer $OPENCODE_VIRTUAL_KEY"
 CURLCFG
     log_ok "Virtual key from .env is valid. Reusing: $(mask_key "$OPENCODE_VIRTUAL_KEY")"
@@ -307,7 +307,7 @@ if [ -z "$VIRTUAL_KEY" ] && [ -f "$OPENCODE_CONFIG" ]; then
     elif retry_curl -sf -m $CURL_TIMEOUT "http://127.0.0.1:4000/v1/chat/completions" \
          --config - \
          -H "Content-Type: application/json" \
-         -d '{"model":"deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
+         -d '{"model":"deepseek-v4.1-flash-1214","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
 header = "Authorization: Bearer $EXISTING_KEY"
 CURLCFG
       log_ok "Existing virtual key is valid. Reusing: $(mask_key "$EXISTING_KEY")"
@@ -487,4 +487,4 @@ fi
 
 echo ""
 log_ok "opencode installation complete"
-log_dim "Preset: LiteLLM-Default — glm-5.3 orchestrator/oracle + council alpha/beta, deepseek-v4.1-flash-1017 for all other agents"
+log_dim "Preset: LiteLLM-Default — glm-5.3 orchestrator/oracle + council alpha/beta, deepseek-v4.1-flash-1214 for all other agents"

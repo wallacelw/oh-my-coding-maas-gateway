@@ -153,46 +153,10 @@ TOTAL_DEPLOYMENTS=$((MODEL_COUNT * 2))
 BACKUP=""
 
 # Look up off-peak pricing for a model from OFF_PEAK_PRICING array
-get_off_peak_pricing() {
-  local model="$1"
-  for entry in "${OFF_PEAK_PRICING[@]}"; do
-    local name="${entry%%|*}"
-    if [ "$name" = "$model" ]; then
-      echo "${entry#*|}"
-      return 0
-    fi
-  done
-  return 1
-}
-
-# Check if a model supports reasoning_effort
-supports_reasoning() {
-  local model="$1"
-  for m in "${REASONING_MODELS[@]}"; do
-    [ "$m" = "$model" ] && return 0
-  done
-  return 1
-}
-
-# Check if a model accepts image input (multimodal)
-supports_vision() {
-  local model="$1"
-  for m in "${VISION_MODELS[@]}"; do
-    [ "$m" = "$model" ] && return 0
-  done
-  return 1
-}
-
-# Check if a model's upstream supports assistant prefill
-supports_assistant_prefill() {
-  local model="$1"
-  for m in "${ASSISTANT_PREFILL_MODELS[@]}"; do
-    [ "$m" = "$model" ] && return 0
-  done
-  return 1
-}
-
 # ── Validate catalog before generating config ──
+# (the catalog predicates get_off_peak_pricing / supports_reasoning /
+#  supports_vision / supports_assistant_prefill live in helpers/models.sh,
+#  shared with 05's checks)
 if ! validate_catalog; then
   log_error "Model catalog validation failed — fix models.sh before proceeding"
   exit 1
@@ -207,14 +171,70 @@ HUAWEI_LOGO_URL="https://upload.wikimedia.org/wikipedia/en/thumb/0/04/Huawei_Sta
 
 # ── Generate config ──
 
+# emit_model_info_fields <model_entry>
+#   The shared cost/limit/capability/off-peak model_info fields, emitted by
+#   both formats' full blocks (the Anthropic passthrough always; the OpenAI
+#   deployment only for COST_MAP_PENDING_MODELS — see emit_deployment).
+emit_model_info_fields() {
+  local model_entry="$1"
+  local model_name tpm rpm max_tokens max_input max_output input_cost output_cost cache_read_cost cache_creation_cost OFF_PEAK
+  IFS=':' read -r model_name tpm rpm max_tokens max_input max_output input_cost output_cost cache_read_cost cache_creation_cost <<< "$model_entry"
+  echo "      max_tokens: $max_tokens"
+  echo "      max_input_tokens: $max_input"
+  echo "      max_output_tokens: $max_output"
+  echo "      input_cost_per_token: $input_cost"
+  echo "      output_cost_per_token: $output_cost"
+  if [ "${cache_read_cost:-0}" != "0" ]; then
+    echo "      cache_read_input_token_cost: $cache_read_cost"
+  fi
+  if [ "${cache_creation_cost:-0}" != "0" ]; then
+    echo "      cache_creation_input_token_cost: $cache_creation_cost"
+  fi
+  # Off-peak pricing (if configured for this model). The catalog entry is a
+  # complete off_peak_pricing JSON object (models.sh) — YAML accepts JSON as
+  # a flow mapping, so it is emitted verbatim (hours_utc, windows, weekday_
+  # timezone, and the rate fields in one line).
+  OFF_PEAK=$(get_off_peak_pricing "$model_name") || true
+  if [ -n "$OFF_PEAK" ]; then
+    echo "      off_peak_pricing: $OFF_PEAK"
+  fi
+  # Capability flags and metadata
+  echo "      mode: chat"
+  echo "      supports_function_calling: true"
+  if [ "${cache_read_cost:-0}" != "0" ]; then
+    echo "      supports_prompt_caching: true"
+  else
+    echo "      supports_prompt_caching: false"
+  fi
+  if supports_reasoning "$model_name"; then
+    echo "      supports_reasoning: true"
+  else
+    echo "      supports_reasoning: false"
+  fi
+  if supports_vision "$model_name"; then
+    echo "      supports_vision: true"
+  else
+    echo "      supports_vision: false"
+  fi
+  # Assistant prefill: emitted only when supported (mirrors the native
+  # huawei_maas cost-map rows; absent = false)
+  if supports_assistant_prefill "$model_name"; then
+    echo "      supports_assistant_prefill: true"
+  fi
+  echo "      description: \"$model_name on Huawei Cloud MaaS\""
+  echo "      organization: Huawei Cloud"
+}
+
 # emit_deployment <model_entry> <name_prefix> <provider_prefix> <api_base_env> <bridge>
+#   Emits one model_list deployment. <bridge> = true adds the Responses-API
+#   bridge (use_chat_completions_api) for the OpenAI-format deployments.
 # Emits one LiteLLM deployment block. bridge="true" adds use_chat_completions_api
 # (OpenAI format only): the documented /v1/responses → /chat/completions bridge —
 # Responses-API clients (Codex CLI) get converted to /chat/completions, the only
 # upstream format huawei_maas supports. Inert for chat-completions clients.
 emit_deployment() {
   local model_entry="$1" name_prefix="$2" provider_prefix="$3" api_base_env="$4" bridge="$5"
-  local model_name tpm rpm max_tokens max_input max_output input_cost output_cost cache_read_cost cache_creation_cost OFF_PEAK op_hours op_input op_output op_cache
+  local model_name tpm rpm max_tokens max_input max_output input_cost output_cost cache_read_cost cache_creation_cost
   IFS=':' read -r model_name tpm rpm max_tokens max_input max_output input_cost output_cost cache_read_cost cache_creation_cost <<< "$model_entry"
 
   echo "  - model_name: ${name_prefix}${model_name}"
@@ -235,7 +255,11 @@ emit_deployment() {
   # their model_info carries ONLY the display logo_url (the Admin UI derives
   # the provider icon from the model-string prefix; huawei_maas and
   # custom_openai have no shipped icon, so without the override the row shows
-  # a generic letter avatar).
+  # a generic letter avatar). EXCEPTION: models in COST_MAP_PENDING_MODELS
+  # (models.sh) — the installed LiteLLM's cost map does not carry their
+  # huawei_maas row yet, so their OpenAI deployment emits the full block too
+  # (emit_model_info_fields); when a litellm bump ships the row, the entry is
+  # removed there and this collapses back to logo_url-only.
   # The claude-* deployments use custom_openai/ + the native /v1/messages
   # passthrough opt-in (supported_endpoints containing /v1/messages):
   # LiteLLM forwards the Anthropic body UNCHANGED to {api_base}/v1/messages
@@ -253,58 +277,12 @@ emit_deployment() {
     echo "      logo_url: \"$HUAWEI_LOGO_URL\""
     echo "      supported_endpoints: [\"/v1/chat/completions\", \"/v1/messages\"]"
     echo "      cache_control_ttl: true"
-    echo "      max_tokens: $max_tokens"
-    echo "      max_input_tokens: $max_input"
-    echo "      max_output_tokens: $max_output"
-    echo "      input_cost_per_token: $input_cost"
-    echo "      output_cost_per_token: $output_cost"
-    if [ "${cache_read_cost:-0}" != "0" ]; then
-      echo "      cache_read_input_token_cost: $cache_read_cost"
-    fi
-    if [ "${cache_creation_cost:-0}" != "0" ]; then
-      echo "      cache_creation_input_token_cost: $cache_creation_cost"
-    fi
-    # Off-peak pricing (if configured for this model)
-    OFF_PEAK=$(get_off_peak_pricing "$model_name") || true
-    if [ -n "$OFF_PEAK" ]; then
-      IFS='|' read -r op_hours op_input op_output op_cache <<< "$OFF_PEAK"
-      echo "      off_peak_pricing:"
-      echo "        hours_utc: \"$op_hours\""
-      echo "        input_cost_per_token: $op_input"
-      echo "        output_cost_per_token: $op_output"
-      if [ "${op_cache:-0}" != "0" ]; then
-        echo "        cache_read_input_token_cost: $op_cache"
-      fi
-    fi
-    # Capability flags and metadata
-    echo "      mode: chat"
-    echo "      supports_function_calling: true"
-    if [ "${cache_read_cost:-0}" != "0" ]; then
-      echo "      supports_prompt_caching: true"
-    else
-      echo "      supports_prompt_caching: false"
-    fi
-    if supports_reasoning "$model_name"; then
-      echo "      supports_reasoning: true"
-    else
-      echo "      supports_reasoning: false"
-    fi
-    if supports_vision "$model_name"; then
-      echo "      supports_vision: true"
-    else
-      echo "      supports_vision: false"
-    fi
-    # Assistant prefill: emitted only when supported (mirrors the native
-    # huawei_maas cost-map rows; absent = false)
-    if supports_assistant_prefill "$model_name"; then
-      echo "      supports_assistant_prefill: true"
-    fi
-    echo "      description: \"$model_name on Huawei Cloud MaaS\""
-    echo "      organization: Huawei Cloud"
+    emit_model_info_fields "$model_entry"
+  elif is_cost_map_pending "$model_name"; then
+    echo "    model_info:"
+    echo "      logo_url: \"$HUAWEI_LOGO_URL\""
+    emit_model_info_fields "$model_entry"
   else
-    # Display-only override for the native deployments (see the comment
-    # above): pricing/limits still come from the cost map — the merge in
-    # /v2/model/info preserves custom keys and stamps cost-map fields.
     echo "    model_info:"
     echo "      logo_url: \"$HUAWEI_LOGO_URL\""
   fi

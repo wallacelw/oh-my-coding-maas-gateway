@@ -226,7 +226,7 @@ elif [ -n "${PI_VIRTUAL_KEY:-}" ] && [[ "${PI_VIRTUAL_KEY}" == sk-* ]]; then
   elif retry_curl -sf -m $CURL_TIMEOUT "http://127.0.0.1:4000/v1/chat/completions" \
        --config - \
        -H "Content-Type: application/json" \
-       -d '{"model":"deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
+       -d '{"model":"deepseek-v4.1-flash-1214","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
 header = "Authorization: Bearer $PI_VIRTUAL_KEY"
 CURLCFG
     log_ok "Virtual key from .env is valid. Reusing: $(mask_key "$PI_VIRTUAL_KEY")"
@@ -243,7 +243,7 @@ elif [ -f "$PI_CONFIG" ]; then
     elif retry_curl -sf -m $CURL_TIMEOUT "http://127.0.0.1:4000/v1/chat/completions" \
          --config - \
          -H "Content-Type: application/json" \
-         -d '{"model":"deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
+         -d '{"model":"deepseek-v4.1-flash-1214","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
 header = "Authorization: Bearer $EXISTING_KEY"
 CURLCFG
       log_ok "Existing virtual key is valid. Reusing: $(mask_key "$EXISTING_KEY")"

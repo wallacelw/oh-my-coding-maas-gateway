@@ -70,7 +70,7 @@ Pi), see **[TOOLS.md](./TOOLS.md)**.
 
   Each tool: separate virtual key (sk-...) · unlimited budget · all models
   LiteLLM: one deployment per model per format · PostgreSQL (internal :5432, not published)
-  Models: glm-5.3 · deepseek-v4.1-flash-1017
+  Models: glm-5.3 · deepseek-v4.1-flash-1214
 
   Observability: LiteLLM ──/metrics──→ Prometheus (:9090) ──→ Grafana (:3000)
 ```
@@ -143,19 +143,19 @@ Pi), see **[TOOLS.md](./TOOLS.md)**.
 | Name | Input/Output | RPM | Cost (in/out per token) | Cache hit | Vision |
 |------|-------------|-----|------------------------|----------|--------|
 | `glm-5.3` | 1M/128K | 100 | $1.400 / $4.400 × 10⁻⁶ | $0.260 × 10⁻⁶ | — |
-| `deepseek-v4.1-flash-1017` | 1M/384K | 100 | $0.300 / $1.200 × 10⁻⁶ | $0.006 × 10⁻⁶ | ✓ |
+| `deepseek-v4.1-flash-1214` | 1M/384K | 100 | $0.300 / $1.200 × 10⁻⁶ | $0.006 × 10⁻⁶ | ✓ |
 
 RPM/TPM are per **account** per model (one shared pool — verified
 empirically; see `docs/review/archive/stage-1/1a-deployments.md`), with a 4 QPS
 burst cap on top.
 
 **Pricing notes:**
-- Pricing, context limits, capability flags, and off-peak rates come from LiteLLM's native `huawei_maas/` cost map for the OpenAI-format deployments. The Anthropic `claude-*` passthrough deployments carry the same values in a manual `model_info` block.
-- Peak (Period 1: 08:00–20:59 GMT+8) and off-peak (Period 2: 21:00–07:59 GMT+8 = 13:00–00:00 UTC) apply to deepseek-v4.1-flash-1017 at 50% of peak (peak cache-read `6e-9`, off-peak cache-read `3e-9`). GLM-5.3 has flat pricing (no time-based differential).
+- Pricing, context limits, capability flags, and off-peak rates come from LiteLLM's native `huawei_maas/` cost map for the OpenAI-format deployments. The Anthropic `claude-*` passthrough deployments carry the same values in a manual `model_info` block. Exception: `deepseek-v4.1-flash-1214` is in `COST_MAP_PENDING_MODELS` (models.sh) — the installed LiteLLM (1.115.x) does not ship its cost-map row yet, so its OpenAI deployment carries a full `model_info` too (removed when a litellm bump ships the row).
+- Off-peak for deepseek-v4.1-flash-1214 at 50% of peak (peak cache-read `6e-9`, off-peak cache-read `3e-9`): peak = workdays 09:00–12:00 and 14:00–18:00 Beijing time; off-peak = all other hours plus weekends (and Chinese public holidays — inexpressible in LiteLLM's weekday schema, matching upstream's own cost-map encoding). GLM-5.3 has flat pricing (no time-based differential).
 - Cache hit pricing applies to both models.
 - Source: [Huawei MaaS pricing](https://support.huaweicloud.com/intl/en-us/price-maas/price-maas-0002.html)
 
-**Multimodal usage:** deepseek-v4.1-flash-1017 accepts image input (JPEG, PNG,
+**Multimodal usage:** deepseek-v4.1-flash-1214 accepts image input (JPEG, PNG,
 GIF, WebP) — the first multimodal model in the stack. OpenAI-format requests
 pass images as `image_url` content blocks; Anthropic-format requests pass
 them as base64 `image` source blocks. Both paths are verified end-to-end
@@ -705,7 +705,7 @@ determines routing.
 
 | Preset | Route | Models |
 |--------|-------|--------|
-| **LiteLLM-Default** (default) | Proxy → MaaS | glm-5.3 orchestrator/oracle + deepseek-v4.1-flash-1017 all other agents |
+| **LiteLLM-Default** (default) | Proxy → MaaS | glm-5.3 orchestrator/oracle + deepseek-v4.1-flash-1214 all other agents |
 | **Huawei-MaaS-Default** | Direct → MaaS | same agent-model mapping, direct to MaaS |
 
 ### Agent → Model Mapping
@@ -718,19 +718,19 @@ prefix (preset name indicates LiteLLM proxy vs direct MaaS).
 |-------|-----------------|--------------|
 | orchestrator | `glm-5.3` (high) | `glm-5.3` (high) |
 | oracle | `glm-5.3` (high) | `glm-5.3` (high) |
-| council | `deepseek-v4.1-flash-1017` (high) | `deepseek-v4.1-flash-1017` (high) |
-| librarian | `deepseek-v4.1-flash-1017` (low) | `deepseek-v4.1-flash-1017` (low) |
-| explorer | `deepseek-v4.1-flash-1017` (low) | `deepseek-v4.1-flash-1017` (low) |
-| designer | `deepseek-v4.1-flash-1017` (low) | `deepseek-v4.1-flash-1017` (low) |
-| fixer | `deepseek-v4.1-flash-1017` (high) | `deepseek-v4.1-flash-1017` (high) |
-| observer | `deepseek-v4.1-flash-1017` (low) | `deepseek-v4.1-flash-1017` (low) |
+| council | `deepseek-v4.1-flash-1214` (high) | `deepseek-v4.1-flash-1214` (high) |
+| librarian | `deepseek-v4.1-flash-1214` (low) | `deepseek-v4.1-flash-1214` (low) |
+| explorer | `deepseek-v4.1-flash-1214` (low) | `deepseek-v4.1-flash-1214` (low) |
+| designer | `deepseek-v4.1-flash-1214` (low) | `deepseek-v4.1-flash-1214` (low) |
+| fixer | `deepseek-v4.1-flash-1214` (high) | `deepseek-v4.1-flash-1214` (high) |
+| observer | `deepseek-v4.1-flash-1214` (low) | `deepseek-v4.1-flash-1214` (low) |
 
 Council Mode seats (3-councillor consensus): alpha = glm-5.3, beta =
-glm-5.3, gamma = deepseek-v4.1-flash-1017 (all `high`).
+glm-5.3, gamma = deepseek-v4.1-flash-1214 (all `high`).
 
 > **Note:** glm-5.3 always thinks (cannot disable); `low` = lightweight,
 > `high` = enhanced, `max` = deep (the official mapping).
-> deepseek-v4.1-flash-1017 thinking mode is configurable
+> deepseek-v4.1-flash-1214 thinking mode is configurable
 > (96K max reasoning length); its variant mapping is unverified and may
 > be silently ignored.
 
@@ -759,13 +759,13 @@ agent automatically:
    them from the orchestrator message — raw image bytes stay out of the
    main context window.
 2. The plugin nudges delegation to @observer.
-3. Observer (deepseek-v4.1-flash-1017) interprets the image — screenshots,
+3. Observer (deepseek-v4.1-flash-1214) interprets the image — screenshots,
    diagrams, photos — OCR-extracts exact text, and returns structured
    observations to the orchestrator.
 
 `image_routing` is set to `"auto"` explicitly (the same behavior the key
 auto-resolves to when omitted with observer enabled). If all
-deepseek-v4.1-flash-1017 deployments fail, vision is lost — observer
+deepseek-v4.1-flash-1214 deployments fail, vision is lost — observer
 fails fast rather than falling back to a blind glm model (by design).
 Zero cost in text-only sessions: nothing runs unless an image is pasted.
 
@@ -775,7 +775,7 @@ only — uri-referenced files, PDFs, and tool-produced media stay inline
 
 Modalities are load-bearing on **both** models. Image input is declared
 to opencode via `"modalities": { "input": ["text", "image"] }` on the
-deepseek-v4.1-flash-1017 model entries in `opencode.json` (both provider
+deepseek-v4.1-flash-1214 model entries in `opencode.json` (both provider
 blocks) — the `attachment` field does not work for this; opencode's read
 tool checks `capabilities.input.image`, populated only from
 `modalities.input`, and without it the read tool refuses images and the
@@ -789,19 +789,19 @@ text-only modalities the same way** (see the models.sh catalog note).
 
 ### Council
 
-3 councillors run in parallel — two on glm-5.3, one on deepseek-v4.1-flash-1017 — each with a different focus:
+3 councillors run in parallel — two on glm-5.3, one on deepseek-v4.1-flash-1214 — each with a different focus:
 
 | Councillor | Model | Focus |
 |------------|-------|-------|
 | **alpha** | glm-5.3 | Deep reasoning, logical correctness, subtle bugs/edge cases |
 | **beta** | glm-5.3 | Architecture, maintainability, trade-offs, long-term implications |
-| **gamma** | deepseek-v4.1-flash-1017 | Practical implementation, cost-efficiency, verification steps |
+| **gamma** | deepseek-v4.1-flash-1214 | Practical implementation, cost-efficiency, verification steps |
 
 > **Note:** Council report labels in the orchestrator's output may show
 > hardcoded example model names (e.g. `gpt-5.6-luna`, `gemini-3-pro`) from
 > the plugin's Council Mode prompt template. These are display labels only —
 > the councillors actually run with their configured models (alpha/beta:
-> glm-5.3, gamma: deepseek-v4.1-flash-1017). Verify
+> glm-5.3, gamma: deepseek-v4.1-flash-1214). Verify
 > actual models via LiteLLM logs or the Grafana dashboard.
 
 ### Prerequisites
@@ -874,7 +874,7 @@ Models use base names (e.g., `glm-5.3`). Both models are available. Switch
 at runtime with `--model`:
 
 ```bash
-codex --model deepseek-v4.1-flash-1017  # fast, accepts image input
+codex --model deepseek-v4.1-flash-1214  # fast, accepts image input
 codex --model glm-5.3              # general purpose (default)
 ```
 
@@ -891,7 +891,7 @@ ultra; the catalog constrains what the picker offers). Per model:
   and differentiates thinking depth (measured 24–28 low vs 29–37
   high reasoning tokens on the same prompt). The in-session
   `/model` picker offers all three levels.
-- **deepseek-v4.1-flash-1017**: no supported levels (effort `none`) —
+- **deepseek-v4.1-flash-1214**: no supported levels (effort `none`) —
   MaaS ignores `reasoning_effort` for it (verified empirically: no
   thinking-depth change); its thinking runs at the provider default.
 
@@ -906,7 +906,7 @@ eat the upstream 400. Declared per model:
   message (`<image path="...">`), never inlined; the `view_image` tool is
   gated ("you do not support image inputs"); the model can still analyze
   image files via shell (verified: it decoded a PNG's pixel with python).
-- **deepseek-v4.1-flash-1017**: `["text", "image"]` — images are inlined
+- **deepseek-v4.1-flash-1214**: `["text", "image"]` — images are inlined
   and vision works (verified end-to-end).
 
 ### Prerequisites
@@ -960,7 +960,7 @@ Set in the `env` block of `~/.claude/settings.json`:
 | `ANTHROPIC_MODEL` | `claude-glm-5.3` | Primary model |
 | `ANTHROPIC_DEFAULT_OPUS_MODEL` | `claude-glm-5.3` | `/model opus` → gateway flagship |
 | `ANTHROPIC_DEFAULT_SONNET_MODEL` | `claude-glm-5.3` | `/model sonnet` → gateway flagship |
-| `ANTHROPIC_DEFAULT_HAIKU_MODEL` | `claude-deepseek-v4.1-flash-1017` | `/model haiku` + background tasks → gateway fast model |
+| `ANTHROPIC_DEFAULT_HAIKU_MODEL` | `claude-deepseek-v4.1-flash-1214` | `/model haiku` + background tasks → gateway fast model |
 | `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY` | `1` | `/model` picker lists every `claude-*` model from the proxy's `/v1/models` |
 | `CLAUDE_CODE_IDE_SKIP_AUTO_INSTALL` | `1` | Prevent VSCode extension auto-install |
 
@@ -970,7 +970,7 @@ Claude Code only recognizes model IDs it knows, or IDs that appear as values
 in `modelOverrides` — unknown `claude-*` IDs hit the unrecognized-model path
 (per-session warnings, version-dependent refusals). `03c` writes:
 
-- `availableModels: ["claude-glm-5.3", "claude-deepseek-v4.1-flash-1017"]`
+- `availableModels: ["claude-glm-5.3", "claude-deepseek-v4.1-flash-1214"]`
   — the model allowlist: restricts selection to the gateway models and
   **hides everything else from the `/model` picker** (built-in Anthropic
   models with misleading list prices, bare-name gateway rows that would
@@ -985,7 +985,7 @@ in `modelOverrides` — unknown `claude-*` IDs hit the unrecognized-model path
   `CLAUDE_CODE_AUTO_MODE_MODEL` pointing at a gateway model is the
   candidate lever (untested).
 - `modelOverrides`: `claude-sonnet-5-5[1m]` → `claude-glm-5.3`,
-  `claude-haiku-4-5[1m]` → `claude-deepseek-v4.1-flash-1017`. The `[1m]`
+  `claude-haiku-4-5[1m]` → `claude-deepseek-v4.1-flash-1214`. The `[1m]`
   anchors match the models' real 1M-token context windows; requests always
   carry the gateway's IDs (the anchors only feed Claude Code's client-side
   metadata). Requires Claude Code v2.1.200+.
@@ -1019,7 +1019,7 @@ Anthropic endpoint. Both models are available. Switch at runtime with
 `--model`:
 
 ```bash
-claude --bare --model claude-deepseek-v4.1-flash-1017  # fast, accepts image input
+claude --bare --model claude-deepseek-v4.1-flash-1214  # fast, accepts image input
 claude --bare --model claude-glm-5.3              # general purpose (default)
 ```
 

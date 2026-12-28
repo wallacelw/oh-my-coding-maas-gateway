@@ -5,6 +5,67 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0] - 2026-12-28
+
+### deepseek-v4.1-flash-1017 → deepseek-v4.1-flash-1214 — the fast model swaps, with the new workday off-peak schedule
+
+The user's review directive: replace the old 1017 with 1214 across the
+stack and the GitHub install path. Verified before touching anything:
+both models probe OK on MaaS (both still served); the official model
+list (updated 2026-12-22) shows them sharing one row — identical
+capabilities (deep thinking toggleable, function calling, prefix
+caching, prefix completion, image understanding) and limits (1M/1M/
+384K/96K, TPM 2M, RPM 100); the price sheet (updated 2026-12-28) shows
+identical rates (peak 0.3/1.2/0.006 USD per M tokens, cache-read 6e-9;
+off-peak exactly 50%). What DID change: the off-peak schedule — 1017's
+nightly 21:00–08:00 window became a workday schedule (peak = workdays
+09:00–12:00 + 14:00–18:00 Beijing; off-peak = everything else +
+weekends, and Chinese public holidays upstream — inexpressible in
+LiteLLM's weekday schema, matching upstream's own cost-map encoding).
+
+- **The LiteLLM dependency**: the huawei_maas/deepseek-v4.1-flash-1214
+  cost-map row exists on LiteLLM main but in NO release (verified absent
+  from 1.115.0 and 1.115.1) — while 1.115.0 already supports the newer
+  windows off-peak schema (weekday_timezone + windows with weekdays,
+  verified in the container's OffPeakPricing type). New
+  COST_MAP_PENDING_MODELS (models.sh): pending models get a full
+  model_info on their OpenAI-format deployment too (normally the cost
+  map supplies it); the removal condition is documented (the litellm
+  bump whose release carries the row).
+- **The off-peak catalog format**: OFF_PEAK_PRICING entries became
+  name|<complete off_peak_pricing JSON object> — emitted verbatim as a
+  YAML flow mapping, validated by validate_catalog (JSON parseability +
+  required keys), compared whole-object by the drift check (schedule
+  keys exact, rate keys float-tolerant — handles both the simple
+  hours_utc and the windows forms).
+- **The catalog predicates moved to models.sh** (get_off_peak_pricing,
+  supports_reasoning/vision/assistant_prefill, is_cost_map_pending) —
+  shared by 02's emission and 05's checks, single-sourced.
+- **05's checks**: every model_info-derived count now adds the pending
+  side (manual blocks, off-peak blocks, capability flags,
+  reasoning/vision true+false); the per-model off-peak presence check
+  also asserts the pending model's OpenAI block; the pricing-drift
+  check gained the pending path — the emitted model_info in the live
+  config vs the catalog (the emission is these models' only pricing
+  source) — while the cost-map path compares off-peak whole-object.
+- **The rename**: 16 files, ~90 occurrences — the 03x probe curls and
+  preset assignments, 05's jq assertions and smoke models, the
+  opencode/slim templates, the codex catalog + config template, the
+  claude anchors (modelOverrides, modelPicker, haiku env routing), the
+  grafana dashboard (26), and the five docs. The off-peak schedule
+  descriptions rewritten in SKILL.md, REFERENCE.md, and the Spend rate
+  panel.
+
+Live proof: 02 regenerated + restarted (healthy in 20s); both formats
+smoked through the gateway (thinking + "OK"); the spend rows bill the
+new model at the OFF-PEAK workday rates live — 32 in / 19 out →
+$1.62e-05 = 32×1.5e-7 + 19×6e-7 exactly (peak would be double), and the
+OpenAI-format deployment billed identically from the pending
+model_info (no cost-map row involved). The four 03x re-runs refreshed
+the live tool configs (13 stale-config failures cleared); grafana
+re-provisioned. Validation **207/0/0** (up from 187 — the pending-path
+checks).
+
 ## [2.6.19] - 2026-12-24
 
 ### The rea version detection reads '' on pi-shadowed machines — the check now launches rea the way the registrations do

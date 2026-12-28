@@ -188,7 +188,7 @@ as `modelOverrides` values — unknown `claude-*` IDs hit the
 unrecognized-model path (per-session warnings, version-dependent refusals).
 `03c` anchors each gateway ID to a `[1m]`-suffixed known Anthropic ID
 (`claude-sonnet-5-5[1m]` → `claude-glm-5.3`,
-`claude-haiku-4-5[1m]` → `claude-deepseek-v4.1-flash-1017`), adds
+`claude-haiku-4-5[1m]` → `claude-deepseek-v4.1-flash-1214`), adds
 `modelPicker` rows so `/model` lists the gateway models under their own
 labels, repoints the `opus`/`sonnet`/`haiku` aliases at the gateway models
 via `ANTHROPIC_DEFAULT_*_MODEL`, authenticates with
@@ -666,7 +666,7 @@ A paid provider (exa/tavily/firecrawl/parallel) can be added later via its env v
 
 ```bash
 codex
-codex --model deepseek-v4.1-flash-1017  # fast, cost-efficient, accepts image input
+codex --model deepseek-v4.1-flash-1214  # fast, cost-efficient, accepts image input
 codex --model glm-5.3                   # deepest reasoning
 ```
 
@@ -674,7 +674,7 @@ codex --model glm-5.3                   # deepest reasoning
 
 ```bash
 claude --bare
-claude --bare --model claude-deepseek-v4.1-flash-1017  # fast, cost-efficient, accepts image input
+claude --bare --model claude-deepseek-v4.1-flash-1214  # fast, cost-efficient, accepts image input
 claude --bare --model claude-glm-5.3                   # deepest reasoning
 ```
 
@@ -683,7 +683,7 @@ claude --bare --model claude-glm-5.3                   # deepest reasoning
 ```bash
 pi
 # Switch model at runtime via Pi's model selection UI
-# For cost-efficient operation: select deepseek-v4.1-flash-1017 in the model picker
+# For cost-efficient operation: select deepseek-v4.1-flash-1214 in the model picker
 ```
 
 ### Monitoring

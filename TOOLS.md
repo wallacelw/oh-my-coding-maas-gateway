@@ -19,7 +19,7 @@ measurement, or official documentation.
 - **Models**: `glm-5.3` — flagship reasoning, text-only, always
   thinks; accepts `reasoning_effort` **`low`/`high`/`max`** (official
   mapping: low = lightweight, high = enhanced, max = deep; default
-  max). `deepseek-v4.1-flash-1017` — fast, vision-capable; effort
+  max). `deepseek-v4.1-flash-1214` — fast, vision-capable; effort
   **ignored by MaaS on the OpenAI endpoint** (verified) but
   officially supported on the anthropic endpoint (none/low/high/max —
   high or max = deep; default high).

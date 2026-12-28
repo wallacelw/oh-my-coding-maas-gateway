@@ -25,7 +25,7 @@
 # modalities, reasoning levels, etc.) for Huawei MaaS models so Codex CLI
 # doesn't fall back to default metadata. glm-5.3 is declared text-only
 # (pasted images are referenced by path, not inlined — no upstream 400) and
-# deepseek-v4.1-flash-1017 text+image (vision).
+# deepseek-v4.1-flash-1214 text+image (vision).
 #
 # Reasoning effort: glm-5.3 supports low/high/max (the catalog's
 # supported_reasoning_levels; the official MaaS mapping: low =

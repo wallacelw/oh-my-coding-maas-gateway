@@ -99,7 +99,7 @@ if [ -z "$VIRTUAL_KEY" ] && [ -n "${CLAUDE_CODE_VIRTUAL_KEY:-}" ] && [[ "${CLAUD
        --config - \
        -H "Content-Type: application/json" \
        -H "anthropic-version: 2023-06-01" \
-       -d '{"model":"claude-deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
+       -d '{"model":"claude-deepseek-v4.1-flash-1214","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
 header = "Authorization: Bearer $CLAUDE_CODE_VIRTUAL_KEY"
 CURLCFG
     log_ok "Virtual key from .env is valid. Reusing: $(mask_key "$CLAUDE_CODE_VIRTUAL_KEY")"
@@ -118,7 +118,7 @@ if [ -z "$VIRTUAL_KEY" ] && [ -f "$CLAUDE_SETTINGS" ]; then
          --config - \
          -H "Content-Type: application/json" \
          -H "anthropic-version: 2023-06-01" \
-         -d '{"model":"claude-deepseek-v4.1-flash-1017","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
+         -d '{"model":"claude-deepseek-v4.1-flash-1214","messages":[{"role":"user","content":"ok"}],"max_tokens":1}' <<CURLCFG; then
 header = "Authorization: Bearer $EXISTING_KEY"
 CURLCFG
       log_ok "Existing virtual key is valid. Reusing: $(mask_key "$EXISTING_KEY")"
@@ -175,7 +175,7 @@ NEW_SETTINGS_BLOCK=$(jq -n \
   --arg base_url "http://127.0.0.1:4000" \
   --arg api_key "$VIRTUAL_KEY" \
   --arg model "claude-glm-5.3" \
-  --arg fast_model "claude-deepseek-v4.1-flash-1017" \
+  --arg fast_model "claude-deepseek-v4.1-flash-1214" \
   --arg sonnet_anchor "claude-sonnet-5-5[1m]" \
   --arg haiku_anchor "claude-haiku-4-5[1m]" \
   '{
@@ -285,5 +285,5 @@ fi
 echo ""
 log_ok "Claude Code CLI installation complete"
 log_info "Default model: claude-glm-5.3"
-log_info "Model anchors: sonnet→claude-glm-5.3, haiku→claude-deepseek-v4.1-flash-1017 (recognized via modelOverrides)"
+log_info "Model anchors: sonnet→claude-glm-5.3, haiku→claude-deepseek-v4.1-flash-1214 (recognized via modelOverrides)"
 log_info "Run: claude --bare"

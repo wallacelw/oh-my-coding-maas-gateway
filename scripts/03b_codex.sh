@@ -96,7 +96,7 @@ if [ -z "$VIRTUAL_KEY" ] && [ -n "${CODEX_VIRTUAL_KEY:-}" ] && [[ "${CODEX_VIRTU
   elif retry_curl -sf -m $CURL_TIMEOUT "$LITELLM_URL/v1/responses" \
        --config - \
        -H "Content-Type: application/json" \
-       -d '{"model":"deepseek-v4.1-flash-1017","input":"ok"}' <<CURLCFG; then
+       -d '{"model":"deepseek-v4.1-flash-1214","input":"ok"}' <<CURLCFG; then
 header = "Authorization: Bearer $CODEX_VIRTUAL_KEY"
 CURLCFG
     log_ok "Virtual key from .env is valid. Reusing: $(mask_key "$CODEX_VIRTUAL_KEY")"
@@ -114,7 +114,7 @@ if [ -z "$VIRTUAL_KEY" ] && [ -f "$CODEX_DIR/.env" ]; then
     elif retry_curl -sf -m $CURL_TIMEOUT "$LITELLM_URL/v1/responses" \
          --config - \
          -H "Content-Type: application/json" \
-         -d '{"model":"deepseek-v4.1-flash-1017","input":"ok"}' <<CURLCFG; then
+         -d '{"model":"deepseek-v4.1-flash-1214","input":"ok"}' <<CURLCFG; then
 header = "Authorization: Bearer $EXISTING_KEY"
 CURLCFG
       log_ok "Existing virtual key is valid. Reusing: $(mask_key "$EXISTING_KEY")"
