@@ -66,6 +66,21 @@ the live tool configs (13 stale-config failures cleared); grafana
 re-provisioned. Validation **207/0/0** (up from 187 — the pending-path
 checks).
 
+Oracle pass: PASS, 0 HIGH / 0 MEDIUM — emission byte-equivalent where
+intended (sandbox-diffed old vs new for both models × both formats),
+the YAML flow mapping valid under host PyYAML, the container's own
+yaml.safe_load, and LiteLLM's billing engine (fed the catalog's exact
+JSON through get_billed_token_rates: peak at Beijing workday 09-12/
+14-18, off-peak at lunch/evening/weekend/early-morning — semantically
+correct, not just syntactically); the pending premise verified against
+the installed cost map; every count formula matches the emitted
+config; validate_catalog rejected all five malformed variants thrown
+at it; the rename complete with no mixed IDs. Two LOWs landed (the
+stale double-count comment in 05's manual-block check; local loop
+vars in the four catalog predicates — no caller was harmed, now
+airtight); one deferred (the pending host-side check's dry-run skip is
+broader than necessary — the count checks cover it).
+
 ## [2.6.19] - 2026-12-24
 
 ### The rea version detection reads '' on pi-shadowed machines — the check now launches rea the way the registrations do

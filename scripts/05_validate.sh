@@ -495,8 +495,8 @@ CURLCFG
 
     # Manual model_info exists on the Anthropic passthrough deployments +
     # the pending-cost-map models' OpenAI deployments
-    # (max_input_tokens is a model_info-only field — the off-peak blocks share
-    # the cost-field names, so those would double-count)
+    # (max_input_tokens is a model_info-only field — it appears nowhere
+    # else in the config, so it is the reliable count anchor)
     MANUAL_COSTS=$(grep -c 'max_input_tokens:' "$CONFIG_FILE" 2>/dev/null || true); MANUAL_COSTS=${MANUAL_COSTS:-0}
     EXPECTED_MANUAL=$((MODEL_COUNT + PENDING_COUNT))
     if [ "$MANUAL_COSTS" = "$EXPECTED_MANUAL" ]; then

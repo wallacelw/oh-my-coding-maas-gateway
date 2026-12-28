@@ -116,9 +116,9 @@ ASSISTANT_PREFILL_MODELS=(
 # get_off_peak_pricing <model> → prints the model's off_peak_pricing JSON
 # object (models.sh entry format: name|<object>), rc 1 when none.
 get_off_peak_pricing() {
-  local model="$1"
+  local model="$1" entry name
   for entry in "${OFF_PEAK_PRICING[@]}"; do
-    local name="${entry%%|*}"
+    name="${entry%%|*}"
     if [ "$name" = "$model" ]; then
       echo "${entry#*|}"
       return 0
@@ -129,7 +129,7 @@ get_off_peak_pricing() {
 
 # supports_reasoning <model> — in REASONING_MODELS
 supports_reasoning() {
-  local model="$1"
+  local model="$1" m
   for m in "${REASONING_MODELS[@]}"; do
     [ "$m" = "$model" ] && return 0
   done
@@ -138,7 +138,7 @@ supports_reasoning() {
 
 # supports_vision <model> — in VISION_MODELS
 supports_vision() {
-  local model="$1"
+  local model="$1" m
   for m in "${VISION_MODELS[@]}"; do
     [ "$m" = "$model" ] && return 0
   done
@@ -147,7 +147,7 @@ supports_vision() {
 
 # supports_assistant_prefill <model> — in ASSISTANT_PREFILL_MODELS
 supports_assistant_prefill() {
-  local model="$1"
+  local model="$1" m
   for m in "${ASSISTANT_PREFILL_MODELS[@]}"; do
     [ "$m" = "$model" ] && return 0
   done
