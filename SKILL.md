@@ -222,8 +222,15 @@ for models without cache support. The `tpm`/`rpm` values are the
 account-scoped upstream pool (per model per account — shared across keys
 and endpoints), declared on each deployment.
 Off-peak pricing is configured separately in the `OFF_PEAK_PRICING` array
-(format: `model_name|hours_utc|input_cost|output_cost|cache_read_cost`).
-Only models with off-peak pricing are listed; rates are absolute values.
+(format: `model_name|<off_peak_pricing JSON object>` — the complete
+LiteLLM block, emitted verbatim into model_info: `hours_utc` for simple
+schedules, or `windows` + `weekday_timezone` for weekday schedules,
+plus the rate fields). Only models with off-peak pricing are listed;
+rates are absolute values. Models whose `huawei_maas/` cost-map row the
+installed LiteLLM does not ship yet are listed in
+`COST_MAP_PENDING_MODELS` — their OpenAI-format deployment carries a
+full model_info block (02 emits it; 05 validates it against the
+catalog) until a litellm bump ships the row, then the entry is removed.
 
 Current models: `glm-5.3`, `deepseek-v4.1-flash-1214`.
 
@@ -240,7 +247,12 @@ reasoning (`reasoning_effort` pass-through or thinking mode), add it to the
 `REASONING_MODELS` array. If it has off-peak
 pricing, add it to the `OFF_PEAK_PRICING` array. If it accepts image input,
 add it to the `VISION_MODELS` array and set `modalities` to include
-`image` in `input` on its `opencode.json.template` entries. Update
+`image` in `input` on its `opencode.json.template` entries. If the
+installed LiteLLM's cost map lacks the model's `huawei_maas/` row
+(check: `docker compose exec litellm python -c "from litellm import
+model_cost; print('huawei_maas/<model>' in model_cost)"`), add it to
+`COST_MAP_PENDING_MODELS` so 02 emits its full model_info on the
+OpenAI-format deployment too. Update
 `configs/opencode/oh-my-opencode-slim.json.template` only if agents should be
 assigned the new model. Then regenerate (this creates 2 deployments per
 model — one per format, single key):
@@ -251,6 +263,31 @@ model — one per format, single key):
 
 **Remove a model**: delete the line from `MODELS`, then same regenerate +
 validate.
+
+## Agent Parallelism
+
+The stack's agents run work simultaneously at two levels — both
+default-on, no configuration needed:
+
+- **Tool level (within one agent turn)**: opencode executes every tool
+  call from a single model response concurrently — this includes the
+  slim plugin's agents (fixer, explorer, council seats, observer, …),
+  not just the default agent. Verified live through the gateway (2.7.0):
+  three `sleep 3` commands issued in one assistant message all started
+  within 0.3s of each other and completed within 11ms of each other —
+  a ~3s wall, not 9s serial. glm-5.3 tends to batch all calls into one
+  message; deepseek-v4.1-flash-1214 often splits them into batches of
+  2+1 across turns — the batching granularity is the model's choice,
+  the execution is concurrent either way.
+- **Subagent level (across agents)**: the slim plugin's subagents
+  (council seats, parallel explorer/fixer lanes) run concurrently with
+  each other — and each of those agents can itself run multiple tools
+  concurrently.
+
+The gateway passes this through transparently — the model simply emits
+multiple `tool_calls` in one response; no special parameter is involved.
+A per-model `parallelToolCalls` native option exists in opencode if a
+model ever needs it disabled.
 
 ## Debug Routing
 

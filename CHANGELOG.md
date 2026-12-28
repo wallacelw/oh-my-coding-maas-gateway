@@ -5,6 +5,40 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.1] - 2026-12-29
+
+### Docs catch up to the current stack — the parallel-tool-calls verification lands, and the companion skill's stale catalog format is fixed
+
+The user's docs review: make the documentation and the companion
+SKILL.md reflect the current stack so the skill can explain how to use
+it. Three things landed:
+
+- **SKILL.md gains an "Agent Parallelism" section** — the capability
+  verified in the 2.7.0-era review: opencode executes every tool call
+  from a single model response concurrently (plugin agents included —
+  fixer, explorer, council seats), and the slim plugin's subagents run
+  concurrently on top. The verified numbers are cited exactly (three
+  sleep-3 commands in one assistant message: starts within 0.3s,
+  completions within 11ms — ~3s wall, not 9s serial; glm batches
+  all-at-once, deepseek often 2+1 — model-chosen batching, concurrent
+  execution either way), plus the parallelToolCalls native option for
+  the disable case.
+- **SKILL.md's Model Management was stale** — it still documented the
+  pre-2.7.0 OFF_PEAK_PRICING format (name|hours|costs); now it
+  describes the JSON-object format (hours_utc or windows +
+  weekday_timezone) and COST_MAP_PENDING_MODELS, and the add-a-model
+  procedure gained the pending-cost-map step (with the container-side
+  check command).
+- **TOOLS.md's opencode section gains the "Parallel tool calls" row** —
+  alongside the cache-hit verification, same evidence, same numbers.
+
+Self-review caught one error before it shipped: the first draft cited
+"completions within 3ms" — the session record says 11ms (9591/9599/
+9602); both files carry the corrected number. The installed companion
+skill was refreshed into all four agents (04 --refresh-only). Doc-only
+change — the oracle pass is skipped per the doc-only rule; the
+verification here is the claims-vs-session-record check above.
+
 ## [2.7.0] - 2026-12-28
 
 ### deepseek-v4.1-flash-1017 → deepseek-v4.1-flash-1214 — the fast model swaps, with the new workday off-peak schedule
